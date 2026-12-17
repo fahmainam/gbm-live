@@ -15,7 +15,7 @@
     return start();
   }
   if (!R.user) return loginForm();
-  if (R.user.mustChange) return message(`The account “${esc(R.user.username)}” still has its temporary password. Sign in to the dashboard on a computer, set a new password, then sign in here again.`, true);
+  if (R.user.mustChange) return changeForm();
   if (!R.tv) return message('This TV could not load its broadcast. Check the connection.', true);
   if (!R.tv.timeline) return message(`Signed in as ${esc(R.tv.user)}, but no timeline has been published for this account yet. A Super Admin or Broadcast Admin needs to press Publish.`, true);
   start();
@@ -55,6 +55,29 @@
       localStorage.setItem('gbmlive.tvinfo', JSON.stringify(info));
       const r = await R.api('POST', '/login', { kind: 'tv', username: el.querySelector('#tgUser').value, password: el.querySelector('#tgPass').value, device: Object.assign({ id: deviceId() }, info) });
       if (!r.ok) { err.textContent = r.data.error || 'Could not sign in.'; return; }
+      if (r.data.user && r.data.user.mustChange) return changeForm(el.querySelector('#tgPass').value);
+      location.reload();
+    };
+  }
+  // First sign-in with a one-time password: choose a new one right here, on any device.
+  function changeForm(temp) {
+    const el = shell(`<h1>Choose a new password</h1><p class="tg-sub">This account still has the one-time password from your admin. Choose your own to continue.</p>
+      <form id="tgPw" autocomplete="off">
+        ${temp ? '' : '<label>One-time password<input id="tgCur" type="password" required autocomplete="current-password"></label>'}
+        <label>New password<input id="tgNew" type="password" required autocomplete="new-password"></label>
+        <label>New password again<input id="tgNew2" type="password" required autocomplete="new-password"></label>
+        <p class="tg-sub">At least 10 characters, with letters and at least one number.</p>
+        <p class="tg-err" id="tgErr" role="alert"></p>
+        <button class="tg-btn" type="submit">Save and start broadcasting</button><button class="tg-btn ghost" type="button" id="tgOut">Cancel and sign out</button>
+      </form>`);
+    el.querySelector('input').focus();
+    el.querySelector('#tgOut').onclick = signOut;
+    el.querySelector('#tgPw').onsubmit = async e => {
+      e.preventDefault(); const err = el.querySelector('#tgErr'); err.textContent = '';
+      const n = el.querySelector('#tgNew').value;
+      if (n !== el.querySelector('#tgNew2').value) { err.textContent = 'The two new passwords do not match.'; return; }
+      const r = await R.api('POST', '/password', { current: temp || el.querySelector('#tgCur').value, password: n });
+      if (!r.ok) { err.textContent = r.data.error || 'Could not change the password.'; return; }
       location.reload();
     };
   }
