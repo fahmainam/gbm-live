@@ -258,10 +258,13 @@ V.create = {
       <div id="upmsg" class="small" style="margin-top:10px"></div>
       ${list.length > 1 ? `<h2 style="margin-top:16px">Gallery · ${list.length} images</h2><p class="small muted">${list.length > 3 ? 'More than 3 images: they scroll from right to left in this order and repeat.' : 'Shown side by side, centred.'} Use the arrows to change the order.</p>
         <div class="galed">${list.map((x, i) => `<div class="gitem"><div id="gth-${i}" class="thumb"></div><div class="small" title="${esc(x.name)}">${i + 1}. ${esc(x.name)}</div><div class="row" style="gap:4px"><button class="btn sm ghost" data-gmv="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Move earlier">◀</button><button class="btn sm ghost" data-gmv="${i}" data-d="1" ${i < list.length - 1 ? '' : 'disabled'} aria-label="Move later">▶</button><button class="btn sm ghost" data-grm="${i}" style="color:var(--red)">Remove</button></div></div>`).join('')}</div>
+        ${list.length > 3 ? `<div class="form" style="margin-top:12px"><label class="f">Scroll speed <b id="gsv">${spdLabel(w.galSpeed)}</b><input type="range" id="galSpeed" min="0.25" max="3" step="0.25" value="${+w.galSpeed || 1}"><span class="h">Slower ← → Faster. One full pass takes about <b id="gpass">${galPassSecs(w)}</b> seconds; the announcement stays on screen at least that long.</span></label></div>` : ''}
         <button class="btn sm ghost" id="rmMedia" style="margin-top:10px">Remove all images</button>`
       : m ? `<div class="row" style="margin-top:14px"><div id="mthumb"></div><div><b>${esc(m.name)}</b><div class="small muted">${m.kind} · ${m.w}×${m.h}${m.h > m.w ? ' (portrait)' : ''}${m.dur ? ' · ' + GBM.fmtDur(m.dur) : ''} · ${(m.size / 1048576).toFixed(1)} MB</div>
         <div class="row" style="margin-top:8px"><label class="f" style="font-weight:400"><span>Fit</span><select id="fit" style="width:auto"><option value="contain" ${w.fit !== 'cover' ? 'selected' : ''}>Centred with blurred fill (never crops)</option><option value="cover" ${w.fit === 'cover' ? 'selected' : ''}>Fill the screen (crops edges)</option></select></label>
-        <button class="btn sm ghost" id="rmMedia">Remove media</button></div>${m.kind === 'image' ? '<p class="small muted">Add more images to make a gallery.</p>' : ''}</div></div>` : '<p class="muted small">No media: GBM LIVE will generate a branded motion background from the category and text.</p>'}
+        <button class="btn sm ghost" id="rmMedia">Remove media</button></div>${m.kind === 'image' ? '<p class="small muted">Add more images to make a gallery.</p>' : ''}</div></div>
+        ${m.kind === 'video' ? `<div class="form" style="margin-top:12px"><div class="f"><label for="vol">Original video sound <b id="vvv">${w.volume === 0 ? 'Muted' : (w.volume ?? 80) + '%'}</b></label><input type="range" id="vol" min="0" max="100" step="5" value="${w.volume ?? 80}"><span class="h"><label style="font-weight:400"><input type="checkbox" id="vmute" ${w.volume === 0 ? 'checked' : ''}> Mute the video's own sound</label></span></div>
+          <label class="f">Background music during this video<select id="musicUnder">${[['default', 'Use the system setting'], ['duck', 'Lower the music'], ['pause', 'Pause the music'], ['keep', 'Keep the music level']].map(([k, l]) => `<option value="${k}" ${(w.musicUnder || 'default') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="h">Only matters when the video plays with sound. ${S.settings.audio ? '' : 'Player audio is Muted in Brand & System Settings, so videos play silently on the TVs.'}</span></label></div>` : ''}` : '<p class="muted small">No media: GBM LIVE will generate a branded motion background from the category and text.</p>'}
       ${S.media.length ? `<h2 style="margin-top:18px">Or add from the media library</h2><div class="row">${S.media.slice(-12).map(x => `<button class="btn sm ghost" data-pick="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : ''}`;
   },
   s3(w) {
@@ -276,7 +279,7 @@ V.create = {
   },
   s4(w) {
     return `<div class="form"><label class="f">Display duration (seconds)<input type="number" id="duration" min="3" max="600" value="${w.duration}"></label>
-      ${w.media && w.media.kind === 'video' ? `<label class="f">Video<select id="playToEnd"><option value="1" ${w.playToEnd ? 'selected' : ''}>Play until it finishes (${w.media.dur ? GBM.fmtDur(w.media.dur) : 'auto'})</option><option value="0" ${!w.playToEnd ? 'selected' : ''}>Loop for the display duration</option></select></label><label class="f">Volume (%)<input type="number" id="volume" min="0" max="100" value="${w.volume ?? 80}"></label>` : ''}
+      ${w.media && w.media.kind === 'video' ? `<label class="f">Video<select id="playToEnd"><option value="1" ${w.playToEnd ? 'selected' : ''}>Play until it finishes (${w.media.dur ? GBM.fmtDur(w.media.dur) : 'auto'})</option><option value="0" ${!w.playToEnd ? 'selected' : ''}>Loop for the display duration</option></select></label>` : ''}
       <label class="f"><span>Title and description on screen</span><select id="hideText"><option value="0" ${!(w.hideText || w.lowerThird === false) ? 'selected' : ''}>Show</option><option value="1" ${w.hideText || w.lowerThird === false ? 'selected' : ''}>Hide: the media fills the screen</option></select><span class="h">${GBM.mediaList(w).length ? 'Hiding works in every look (network, studio, minimal).' : 'Only applies when the announcement has an image, gallery or video.'}</span></label>
       <label class="f"><span>Ticker</span><select id="tickerOn"><option value="1" ${w.ticker !== false ? 'selected' : ''}>Show</option><option value="0" ${w.ticker === false ? 'selected' : ''}>Hide during this item</option></select></label>
       <label class="f"><span>Channel branding</span><select id="brandingOff"><option value="0" ${!w.brandingOff ? 'selected' : ''}>Show top bar</option><option value="1" ${w.brandingOff ? 'selected' : ''}>Hide top bar</option></select></label>
@@ -304,9 +307,11 @@ V.create = {
     if (v('p_name') !== undefined) { w.person = Object.assign(w.person || {}, { name: v('p_name'), title: v('p_title'), dept: v('p_dept') }); w.person.initials = (w.person.name || '').split(/\s+/).map(s => s[0] || '').join('').slice(0, 2).toUpperCase(); if (w.type === 'joiner' && w.person.name && !w.subtitle) w.subtitle = `${w.person.name} · ${w.person.title}`; }
     if (v('p_dob') !== undefined && w.person) { const d = v('p_dob'); const md = d ? d.slice(5, 10) : ''; if (md && md !== w.person.dob) { w.person.dob = md; const [mm, dd] = md.split('-').map(Number); const now = new Date(Date.now() + 3 * 3600e3); let y = now.getUTCFullYear(); const day = yr => new Date(Date.UTC(yr, mm - 1, dd) - 3 * 3600e3); if (day(y).getTime() + 864e5 < Date.now()) y++; w.start = day(y).toISOString(); w.end = new Date(day(y).getTime() + 864e5 - 60e3).toISOString(); } if (!md) w.person.dob = ''; if (w.type === 'birthday' && w.person.name) w.title = `Happy Birthday, ${w.person.name}`; }
     if (v('t_title') !== undefined) { w.intro = Object.assign(w.intro || {}, { title: v('t_title').trim(), text: v('t_text').trim() }); }
+    if (v('vol') !== undefined) { w.volume = $('#vmute').checked ? 0 : +v('vol'); w.musicUnder = v('musicUnder'); }
+    if (v('galSpeed') !== undefined) w.galSpeed = +v('galSpeed');
     if (v('countdownTo') !== undefined) w.countdownTo = fromLocalInput(v('countdownTo'));
     if (v('i_tpl') !== undefined) { w.intro = { template: v('i_tpl'), duration: +v('i_dur') || 0, enabled: v('i_on') === '1' && v('i_tpl') !== 'none' }; }
-    if (v('duration') !== undefined) { w.duration = Math.max(3, +v('duration') || 10); w.hideText = v('hideText') === '1'; w.lowerThird = !w.hideText; w.brandingOff = v('brandingOff') === '1'; w.ticker = v('tickerOn') !== '0'; w.minGapMin = +v('minGapMin') || 0; if (v('playToEnd') !== undefined) { w.playToEnd = v('playToEnd') === '1'; w.volume = +v('volume'); } }
+    if (v('duration') !== undefined) { w.duration = Math.max(3, +v('duration') || 10); w.hideText = v('hideText') === '1'; w.lowerThird = !w.hideText; w.brandingOff = v('brandingOff') === '1'; w.ticker = v('tickerOn') !== '0'; w.minGapMin = +v('minGapMin') || 0; if (v('playToEnd') !== undefined) { w.playToEnd = v('playToEnd') === '1'; } }
     if (v('start') !== undefined) { w.start = fromLocalInput(v('start')); w.end = fromLocalInput(v('end')); w.targets = $$('#targets input:checked').map(i => i.value); if (!w.targets.length) w.targets = ['all']; w._playlists = $$('#pls input:checked').map(i => i.value); }
   },
   persist(status) {
@@ -338,6 +343,8 @@ V.create = {
       $$('[data-grm]').forEach(b => b.onclick = () => { self.read(); const l = GBM.mediaList(w); l.splice(+b.dataset.grm, 1); setMediaList(w, l); render(); });
       $$('[data-gmv]').forEach(b => b.onclick = () => { self.read(); const l = GBM.mediaList(w); const i = +b.dataset.gmv, j = i + +b.dataset.d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; setMediaList(w, l); render(); });
       if ($('#rmMedia')) $('#rmMedia').onclick = () => { setMediaList(w, []); render(); };
+      if ($('#vol')) { const upd = () => { const mt = $('#vmute').checked; $('#vvv').textContent = mt || +$('#vol').value === 0 ? 'Muted' : $('#vol').value + '%'; }; $('#vol').oninput = () => { if (+$('#vol').value > 0) $('#vmute').checked = false; upd(); }; $('#vmute').onchange = upd; }
+      if ($('#galSpeed')) $('#galSpeed').oninput = () => { w.galSpeed = +$('#galSpeed').value; $('#gsv').textContent = spdLabel(w.galSpeed); $('#gpass').textContent = galPassSecs(w); };
     }
     if (ui.step === 6) {
       const pv = c => { self.persist(); GBM.save(S, 'edit'); $('#pvwrap').innerHTML = tv(`player.html?preview=${w.id}&embed&concept=${c || 'network'}&t=${Date.now()}`); };
@@ -349,6 +356,9 @@ V.create = {
   }
 };
 const GAL_MAX = 12;
+const spdLabel = x => { x = +x || 1; return x === 1 ? '1× (default)' : x + '×'; };
+// Rough time for one full pass of a scrolling gallery on a 1920×1080 TV (matches the player's 37 px/s default).
+function galPassSecs(w) { const l = GBM.mediaList(w); const h = (w.hideText || w.lowerThird === false) ? 846 : 610; const px = l.reduce((s, m) => s + (m.w && m.h ? h * m.w / m.h : h * .8) + 32, 0); return Math.round(Math.max(8, px / (37 * (+w.galSpeed || 1)))); }
 // The wizard keeps media as one ordered list: one video, or 1 to GAL_MAX images (2 or more make a gallery).
 function setMediaList(w, list) {
   w.media = list[0] || null; w.gallery = list.length > 1 ? list.slice(0, GAL_MAX) : [];
@@ -736,6 +746,7 @@ V.analytics = {
   tick() { const y = scrollY; $('#view').innerHTML = this.html(); this.after(); scrollTo(0, y); }
 };
 
+function musicCfg() { const m = Object.assign({ mode: 'off', volume: 35, under: 'duck', tracks: [] }, S.settings.music || {}); m.tracks = (m.tracks || []).slice(); return m; }
 /* ----- media library ----- */
 V.media = {
   html() {
@@ -754,13 +765,22 @@ V.categories = {
 /* ----- brand & settings ----- */
 V.brand = {
   html() {
-    const s = S.settings;
+    const s = S.settings; const mu = musicCfg();
     return `<div class="grid split"><div class="card"><h2>Playback</h2><div class="form">
       <label class="f">Introductions play<select id="st_intro"><option value="always" ${s.introMode === 'always' ? 'selected' : ''}>Before every announcement</option><option value="category" ${s.introMode === 'category' ? 'selected' : ''}>Only when the category changes</option><option value="interval" ${s.introMode === 'interval' ? 'selected' : ''}>At most every 5 minutes</option></select></label>
       <label class="f">Up Next preview<select id="st_up"><option value="1" ${s.upNext ? 'selected' : ''}>Show 5 seconds before the end</option><option value="0" ${!s.upNext ? 'selected' : ''}>Off</option></select></label>
       <label class="f">TV-safe margin (% of width)<input type="number" id="st_safe" min="0" max="8" step=".5" value="${s.safeMargin}"></label>
       <label class="f">Player audio<select id="st_audio"><option value="0" ${!s.audio ? 'selected' : ''}>Muted</option><option value="1" ${s.audio ? 'selected' : ''}>On</option></select></label></div>
-      <div class="row" style="margin-top:14px"><button class="btn" id="st_save">Save settings</button></div></div>
+      <div class="row" style="margin-top:14px"><button class="btn" id="st_save">Save settings</button></div>
+      <h2 style="margin-top:22px">Background music</h2><p class="small muted">Plays quietly on the TVs under the whole broadcast. It dips while a video with its own sound plays and pauses for breaking news. The TV browser must allow autoplay (Fully Kiosk: Autoplay Videos on).</p>
+      <div class="form">
+      <label class="f">Music<select id="mu_mode"><option value="off" ${mu.mode === 'off' ? 'selected' : ''}>Off</option><option value="builtin" ${mu.mode === 'builtin' ? 'selected' : ''}>GBM Ambient (built in, royalty-free)</option><option value="tracks" ${mu.mode === 'tracks' ? 'selected' : ''}>Our own music files</option></select><span class="h">GBM Ambient is an original calm corporate piece generated live on each TV, so there is no licence to buy.</span></label>
+      <label class="f">Music volume <b id="mu_vv">${mu.volume}%</b><input type="range" id="mu_vol" min="0" max="100" step="5" value="${mu.volume}"></label>
+      <label class="f">Under videos with their own sound<select id="mu_under"><option value="duck" ${mu.under === 'duck' ? 'selected' : ''}>Lower the music</option><option value="pause" ${mu.under === 'pause' ? 'selected' : ''}>Pause the music</option><option value="keep" ${mu.under === 'keep' ? 'selected' : ''}>Keep the music level</option></select></label>
+      <div class="f wide"><span>Our own music files</span><div class="small muted" style="margin:4px 0 8px">MP3, M4A, OGG or WAV, up to 60 MB each. They play in this order and repeat. Use only music GBM holds a licence for.</div>
+        ${(mu.tracks || []).map((t, i) => `<div class="row" style="gap:8px;margin-bottom:6px"><span class="small">${i + 1}. ${esc(t.name)}</span><button class="btn sm ghost" data-murm="${i}" style="color:var(--red)">Remove</button></div>`).join('') || '<div class="small muted">No music files yet.</div>'}
+        <input type="file" id="mu_file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/wav,audio/x-wav" multiple style="margin-top:6px"></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" id="mu_try">▶ Listen here</button><button class="btn" id="mu_save">Save music</button></div></div>
       <div class="card"><h2>Brand</h2><p class="small">Screens use the official GBM logo you supplied (GBM-4.0-Logo-1.svg). Upload a different logo here only to override it.</p>
       <label class="f">Logo<input type="file" id="st_logo" accept="image/png,image/svg+xml"></label>
       <p class="small muted">GBM green #6DBD4F comes from the logo file; blue #2B3B93 and teal #237C76 are sampled from GBM's own broadcast videos. Navy, maroon (national occasions) and red (breaking news only) are working choices until the brand guidelines arrive.</p>
@@ -770,6 +790,22 @@ V.brand = {
   after() {
     $('#st_save').onclick = () => { const s = S.settings; s.introMode = $('#st_intro').value; s.upNext = $('#st_up').value === '1'; s.safeMargin = +$('#st_safe').value; s.audio = $('#st_audio').value === '1'; commit('edit', 'Updated playback settings'); toast('Saved'); };
     $('#st_logo').onchange = async e => { const f = e.target.files[0]; if (!f) return; if (f.type === 'image/svg+xml' && /<script|on\w+\s*=/i.test(await f.text())) return toast('That SVG contains scripts and was rejected'); S.settings.logoId = await GBM.mediaPut(f); commit('reset', 'Uploaded logo'); toast('Logo applied. Screens reload it on their next sync.'); };
+    const mu = musicCfg(); let trying = false;
+    const readMu = () => { mu.mode = $('#mu_mode').value; mu.volume = +$('#mu_vol').value; mu.under = $('#mu_under').value; };
+    $('#mu_vol').oninput = () => { $('#mu_vv').textContent = $('#mu_vol').value + '%'; if (trying) { readMu(); GBMMusic.configure(mu, GBM.mediaURL); } };
+    $('#mu_try').onclick = () => { readMu(); trying = !trying; if (trying) { if (mu.mode === 'off') { trying = false; return toast('Choose GBM Ambient or your own files first'); } if (mu.mode === 'tracks' && !mu.tracks.length) { trying = false; return toast('Add a music file first'); } GBMMusic.configure(mu, GBM.mediaURL); } else GBMMusic.stop(); $('#mu_try').textContent = trying ? '■ Stop' : '▶ Listen here'; };
+    $('#mu_save').onclick = () => { readMu(); S.settings.music = mu; GBMMusic.stop(); commit('edit', `Background music: ${mu.mode === 'off' ? 'off' : mu.mode === 'builtin' ? 'GBM Ambient' : mu.tracks.length + ' music file(s)'} at ${mu.volume}%`); toast(SERVER ? 'Saved. Press Publish so the TVs pick it up.' : 'Saved'); };
+    $$('[data-murm]').forEach(b => b.onclick = () => { readMu(); mu.tracks.splice(+b.dataset.murm, 1); S.settings.music = mu; GBMMusic.stop(); commit('edit', 'Removed a background music file'); render(); });
+    $('#mu_file').onchange = async () => {
+      readMu(); const files = [...$('#mu_file').files];
+      for (const f of files) {
+        if (!/^audio\/(mpeg|mp4|x-m4a|aac|ogg|wav|x-wav)$/.test(f.type)) { toast(`${f.name}: use MP3, M4A, OGG or WAV`); continue; }
+        if (f.size > 60 * 1048576) { toast(`${f.name} is larger than 60 MB`); continue; }
+        try { const id = await GBM.mediaPut(f); mu.tracks.push({ id, kind: 'audio', name: f.name, size: f.size, type: f.type }); } catch (e) { toast(`${f.name}: ${e.message}`); }
+      }
+      if (mu.tracks.length && mu.mode === 'off') mu.mode = 'tracks';
+      S.settings.music = mu; GBMMusic.stop(); commit('edit', 'Added background music'); render();
+    };
     $('#st_reset').onclick = () => { modal(`<h2>Reset demo data?</h2><p>Your edits, uploads references and the play log are cleared.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="rsGo">Reset</button></div>`); $('#rsGo').onclick = () => { S = GBM.reset(); normalize(); closeModal(); toast('Demo data restored'); render(); }; };
   }
 };
@@ -850,7 +886,8 @@ async function signOut() {
 function hideLogin() { const el = $('#login'); if (el) el.style.display = 'none'; document.body.classList.remove('locked'); }
 function renderMe() {
   const u = me(); if (!u) return;
-  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span></button>`;
+  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span></button><button class="btn sm ghost meout" id="meQuick" title="Sign out of ${esc(u.name)}">Sign out</button>`;
+  $('#meQuick').onclick = signOut;
   $('#meBtn').onclick = () => {
     modal(`<h2>${esc(u.name)}</h2><p class="muted">${esc(u.username ? 'Username: ' + u.username : '')}</p><p><span class="chip ok">${esc(roleName(u.role))}</span></p><p>${esc((A.ROLES[u.role] || {}).desc || '')}</p>${permList(u.role)}
       <p class="small muted">Timelines: ${esc(myTimelines().map(p => p.name).join(', ') || 'none')}</p>

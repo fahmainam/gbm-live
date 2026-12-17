@@ -93,7 +93,7 @@ function readCookie(req, name) {
 const DASH_COOKIE = 'gbm_dash', TV_COOKIE = 'gbm_tv';
 const DASH_TTL = 12 * 3600, TV_TTL = 180 * 24 * 3600;
 const CHUNK = 1024 * 1024, MAX_MEDIA = 60 * 1024 * 1024;
-const MEDIA_TYPES = /^(image\/(png|jpeg|webp|svg\+xml)|video\/(mp4|webm|quicktime))$/;
+const MEDIA_TYPES = /^(image\/(png|jpeg|webp|svg\+xml)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|x-m4a|aac|ogg|wav|x-wav))$/;
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /* ---------------- the hub ---------------- */
@@ -567,7 +567,7 @@ export class Hub extends DurableObject {
   /* ----- media, stored in 1 MB pieces ----- */
   async mediaPut(req, user) {
     const type = (req.headers.get('content-type') || '').split(';')[0].trim();
-    if (!MEDIA_TYPES.test(type)) return fail(415, 'Use PNG, JPG, WebP, SVG, MP4, WebM or MOV files.');
+    if (!MEDIA_TYPES.test(type)) return fail(415, 'Use PNG, JPG, WebP, SVG, MP4, WebM, MOV, MP3, M4A, OGG or WAV files.');
     const len = +req.headers.get('content-length') || 0; if (len > MAX_MEDIA) return fail(413, 'Files can be up to 60 MB.');
     const buf = new Uint8Array(await req.arrayBuffer()); if (!buf.length || buf.length > MAX_MEDIA) return fail(413, 'Files can be up to 60 MB.');
     if (type === 'image/svg+xml' && /<script|on\w+\s*=|javascript:/i.test(new TextDecoder().decode(buf))) return fail(415, 'That SVG contains scripts and was rejected.');

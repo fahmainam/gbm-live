@@ -117,7 +117,8 @@
   function textHidden(a) { return (a.hideText || a.lowerThird === false) && GBM.mediaList(a).length > 0; }
   function layoutClasses(a) { document.body.classList.toggle('full', a.layout === 'fullscreen'); document.body.classList.toggle('notext', textHidden(a)); }
   // Several images: up to 3 side by side; more than 3 scroll right to left in a loop.
-  async function renderGallery(v, urls) {
+  const GAL_PXS = 37; // default scroll speed in pixels per second (1920-wide stage)
+  async function renderGallery(v, urls, speed) {
     const many = urls.length > 3; v.classList.add('gallery');
     v.innerHTML = `<img class="media-bg" src="${urls[0]}" alt=""><div class="gal ${many ? 'run' : 'n' + urls.length}"><div class="gal-track">${(many ? urls.concat(urls) : urls).map(u => `<img src="${u}" alt="">`).join('')}</div></div>`;
     const els = [...v.querySelectorAll('.gal-track img')];
@@ -125,7 +126,7 @@
     const bad = new Set(els.filter(i => !i.naturalWidth).map(i => i.getAttribute('src'))); els.forEach(i => { if (bad.has(i.getAttribute('src'))) i.remove(); });
     if (!v.querySelector('.gal-track img')) { v.innerHTML = ''; return null; }
     if (!many) return { videoEl: null };
-    const track = v.querySelector('.gal-track'); const half = track.scrollWidth / 2; const secs = Math.max(8, half / 110);
+    const track = v.querySelector('.gal-track'); const half = track.scrollWidth / 2; const secs = Math.max(8, half / (GAL_PXS * Math.min(3, Math.max(.25, +speed || 1))));
     track.style.setProperty('--run', (-half) + 'px'); track.style.animation = `galrun ${secs.toFixed(1)}s linear infinite`;
     return { videoEl: null, minSecs: Math.ceil(secs) };
   }
@@ -137,7 +138,7 @@
     const imgs = items.filter(x => x.kind === 'image');
     if (imgs.length >= 2) {
       const urls = (await Promise.all(imgs.map(x => GBM.mediaURL(x)))).filter(Boolean);
-      if (urls.length >= 2) { const g = await renderGallery(v, urls); if (g) return g; }
+      if (urls.length >= 2) { const g = await renderGallery(v, urls, a.galSpeed); if (g) return g; }
     }
     const m = items[0];
     if (m && (m.id || m.src)) {
@@ -203,7 +204,7 @@
   /* ---------- override (Broadcast Now) ---------- */
   let ovShown = null;
   async function runOverride(o) {
-    ovShown = o.id; setMode(true);
+    ovShown = o.id; setMode(true); if (global_music_ok()) GBMMusic.setLevel(0, .3);
     const ov = $('#override'); const L = lang();
     if (o.mode === 'scroll') { buildTicker(o.title + (o.message ? ' — ' + o.message : '')); return wait(2000); }
     if (o.intro !== false && !o._introDone) {
@@ -220,7 +221,7 @@
     const left = o.expiresAt ? Math.max(500, Date.parse(o.expiresAt) - Date.now()) : 3600e3;
     await wait(left);
   }
-  function endOverride() { $('#override').classList.remove('on'); ovShown = null; setMode(false); tickerSig = ''; buildTicker(); }
+  function endOverride() { if (global_music_ok()) GBMMusic.setLevel(1, 1); $('#override').classList.remove('on'); ovShown = null; setMode(false); tickerSig = ''; buildTicker(); }
   function beep() { try { const c = new AudioContext(); [660, 880].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.0001, c.currentTime + i * .25); g.gain.exponentialRampToValueAtTime(.2, c.currentTime + i * .25 + .02); g.gain.exponentialRampToValueAtTime(.0001, c.currentTime + i * .25 + .22); o.connect(g).connect(c.destination); o.start(c.currentTime + i * .25); o.stop(c.currentTime + i * .25 + .25); }); } catch (e) {} }
 
   /* ---------- fallback (never a blank screen) ---------- */
@@ -274,7 +275,7 @@
         }
         lastCat = a.category;
         // 2. content
-        const { videoEl, minSecs } = await pre; renderChrome(a, upcoming);
+        const { videoEl, minSecs } = await pre; renderChrome(a, upcoming); musicFor(a, videoEl);
         let res;
         if (videoEl && a.playToEnd) {
           const dur = isFinite(videoEl.duration) ? videoEl.duration : a.duration;
@@ -314,7 +315,7 @@
   setInterval(heartbeatNow, 3000);
   GBM.subscribe(msg => {
     if (msg.t !== 'state') return;
-    const before = state; state = GBM.load(); applyConcept();
+    const before = state; state = GBM.load(); applyConcept(); syncMusic();
     const o = GBM.activeOverride(state, SCREEN);
     const changedOverride = (o && o.id) !== ovShown;
     const curGone = cur && GBM.whyNot(state.announcements.find(x => x.id === cur.id), Date.now(), SCREEN) && !PREVIEW;
@@ -333,7 +334,17 @@
   /* ---------- boot ---------- */
   setTimeout(() => $('#boot').classList.add('gone'), EMBED || PREVIEW ? 0 : 1800);
   $('#bootname').textContent = screenCfg().name;
-  applyConcept(); setMode(false); buildTicker(); heartbeatNow();
+  // Background music: TVs only, never in dashboard previews or muted links.
+  function syncMusic() { if (!global_music_ok()) return; GBMMusic.configure((state.settings || {}).music, GBM.mediaURL); }
+  function global_music_ok() { return window.GBMMusic && !EMBED && !PREVIEW && !P.has('muted'); }
+  // How loud the music is under an item: full, dipped under a video with sound, or paused.
+  function musicFor(a, videoEl) {
+    if (!global_music_ok()) return;
+    const rule = a.musicUnder && a.musicUnder !== 'default' ? a.musicUnder : (((state.settings || {}).music || {}).under || 'duck');
+    const hasSound = videoEl && !videoEl.muted && videoEl.volume > 0;
+    GBMMusic.setLevel(!hasSound || rule === 'keep' ? 1 : rule === 'pause' ? 0 : 0.2, hasSound ? .4 : 1);
+  }
+  applyConcept(); setMode(false); buildTicker(); heartbeatNow(); syncMusic();
   const useLogo = u => { window.GBM_LOGO_URL = u; document.documentElement.style.setProperty('--logo', `url("${u}")`); document.body.classList.add('haslogo'); };
   useLogo('logo.svg'); // official GBM logo (uploaded by GBM Marketing)
   if (GBM.load().settings.logoId) GBM.mediaURL(GBM.load().settings.logoId).then(u => { if (u) useLogo(u); });
