@@ -906,7 +906,7 @@ function tour(force) {
   const start = { SUPER_ADMIN: ['users', 'Create accounts for your team'], BROADCAST_ADMIN: ['timeline', 'Open the broadcast timelines'], HR_ADMIN: ['create', 'Compose a birthday or welcome'], VIEWER: ['live', 'Watch the live screens'] }[u.role] || ['dashboard', 'Go to the dashboard'];
   modal(`<h2>Welcome, ${esc(String(u.name).replace(/\s*\(demo\)/, ''))}</h2><p>You are a <b>${esc(roleName(u.role))}</b>. ${esc((A.ROLES[u.role] || {}).desc || '')}</p>${permList(u.role)}
     <p class="small muted">Pages you can't use are greyed out in the menu. Every change you make is recorded in Activity Logs under your name.${SERVER ? ' TVs keep showing the last published version until someone presses Publish.' : ''}</p>
-    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close id="tourSkip">Got it</button><button class="btn" id="tourGo">${esc(start[1])}</button></div>`);
+    <div class="row" style="justify-content:flex-end;margin-top:14px">${u.role === 'VIEWER' ? '<a class="btn ghost" href="/player" id="tourTv">Play on this device as a screen</a>' : ''}<button class="btn ghost" data-close id="tourSkip">Got it</button><button class="btn" id="tourGo">${esc(start[1])}</button></div>`);
   const done = () => { try { const s = JSON.parse(localStorage.getItem('gbmlive.toured') || '{}'); s[u.id] = 1; localStorage.setItem('gbmlive.toured', JSON.stringify(s)); } catch (e) {} };
   $('#tourSkip').addEventListener('click', done);
   $('#tourGo').onclick = () => { done(); closeModal(); go(start[0]); };
@@ -916,9 +916,9 @@ function tour(force) {
 const PRESETS = [['BROADCAST_ADMIN', 'Broadcast Admin (Marketing)', 'broadcast.admin', []], ['HR_ADMIN', 'HR Admin', 'hr.admin', ['hr', 'main']], ['VIEWER', 'Viewer', 'viewer', []], ['VIEWER', 'TV account (Reception)', 'tv.reception', ['partners']]];
 function showTempPassword(u, pw, again) {
   modal(`<h2>${again ? 'New temporary password' : 'Account created'}</h2>
-    <p>Give these to <b>${esc(u.name)}</b> in person or over a private chat. The password is shown only now. They choose their own password the first time they sign in on a computer.</p>
-    <table class="small"><tr><td class="muted">Username</td><td><code>${esc(u.username)}</code></td></tr><tr><td class="muted">Temporary password</td><td><code id="tpw">${esc(pw)}</code></td></tr><tr><td class="muted">Sign-in address</td><td><code>${esc(location.origin)}</code></td></tr></table>
-    <p class="small muted">${u.role === 'VIEWER' && (u.timelines || []).length ? 'For a TV account: sign in on a computer first to set the password, then sign in on the TV at ' + esc(location.origin) + '/player.' : ''}</p>
+    <p>Give these to <b>${esc(u.name)}</b> in person or over a private chat. The password is shown only now. They choose their own password the first time they sign in, on any device.</p>
+    <table class="small"><tr><td class="muted">Username</td><td><code>${esc(u.username)}</code></td></tr><tr><td class="muted">Temporary password</td><td><code id="tpw">${esc(pw)}</code></td></tr><tr><td class="muted">Dashboard</td><td><code>${esc(location.origin)}</code></td></tr><tr><td class="muted">TV or phone screen</td><td><code>${esc(location.origin)}/player</code></td></tr></table>
+    <p class="small muted">${u.role === 'VIEWER' && (u.timelines || []).length ? 'For a TV or phone that should play the broadcast and appear under Screen Management, sign in at ' + esc(location.origin) + '/player. Signing in at the dashboard address does not add a screen.' : ''}</p>
     <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" id="tpCopy">Copy username and password</button><button class="btn" data-close>Done</button></div>`);
   $('#tpCopy').onclick = async () => { try { await navigator.clipboard.writeText(`GBM LIVE\nAddress: ${location.origin}\nUsername: ${u.username}\nTemporary password: ${pw}`); toast('Copied'); } catch (e) { toast('Select the text and copy it'); } };
 }
