@@ -944,7 +944,7 @@ V.users = {
         <td><div class="row" style="gap:4px">${tlBoxes(x.timelines || [], `data-utl="${esc(x.id)}"`)}</div>${(x.timelines || []).length ? '' : '<div class="small muted">All timelines</div>'}</td>
         <td>${x.active === false ? chip(['Deactivated', 'bad']) : x.mustChange ? chip(['Waiting for first sign-in', 'warn']) : chip(['Active', 'ok'])}${x.demo ? ' <span class="chip">Demo</span>' : ''}</td>
         <td class="small">${fmtDT(x.lastSignIn)}</td>
-        <td><div class="row" style="gap:4px">${SERVER ? `<button class="btn ghost sm" data-reset="${esc(x.id)}">Reset password</button>` : ''}${self ? '<span class="small muted">You</span>' : `<button class="btn ghost sm" data-toggle="${esc(x.id)}" ${lastSuper ? 'disabled title="At least one Super Admin is required"' : ''}>${x.active === false ? 'Reactivate' : 'Deactivate'}</button>`}</div></td></tr>`; }).join('')}
+        <td><div class="row" style="gap:4px">${SERVER ? `<button class="btn ghost sm" data-reset="${esc(x.id)}">Reset password</button>` : ''}${self ? '<span class="small muted">You</span>' : `<button class="btn ghost sm" data-toggle="${esc(x.id)}" ${lastSuper ? 'disabled title="At least one Super Admin is required"' : ''}>${x.active === false ? 'Reactivate' : 'Deactivate'}</button>${can('users.manage') && !lastSuper ? `<button class="btn ghost sm" data-udel="${esc(x.id)}" style="color:var(--red)">Delete</button>` : ''}`}</div></td></tr>`; }).join('')}
       </tbody></table></div>
       <div class="card" style="margin-top:16px"><div class="row" style="justify-content:space-between"><h2 style="margin:0">What each role can do</h2>${can('users.manage') ? '<button class="btn ghost" id="rNew">New role</button>' : ''}</div>
       <p class="muted small">Tick a box to give a role more access, for example to let HR Admins publish their own timelines. Super Admins always keep account, settings and Publish all rights. Roles you create can be deleted once nobody has them.</p>
@@ -975,6 +975,17 @@ V.users = {
     $$('[data-role]').forEach(s => s.onchange = () => patch(s.dataset.role, { role: s.value }, `Role changed to ${roleName(s.value)}`));
     $$('[data-utl]').forEach(c => c.onchange = () => { const id = c.dataset.utl; patch(id, { timelines: $$(`[data-utl="${id}"]:checked`).map(x => x.value) }, 'Timelines updated'); });
     $$('[data-toggle]').forEach(b => b.onclick = () => { const x = (SERVER ? self.list : S.users).find(y => y.id === b.dataset.toggle); patch(x.id, { active: x.active === false }, x.active === false ? `Reactivated ${x.name}` : `Deactivated ${x.name}`); });
+    $$('[data-udel]').forEach(b => b.onclick = () => {
+      const x = (SERVER ? self.list : S.users).find(y => y.id === b.dataset.udel); const tvs = S.screens.filter(t => t.userId === x.id);
+      modal(`<h2>Delete ${esc(x.name)}'s account?</h2><p>The account <b>${esc(x.username || '')}</b> is removed for good and can no longer sign in.${tvs.length ? ` ${tvs.length} TV${tvs.length === 1 ? ' is' : 's are'} signed in with it (${esc(tvs.map(t => t.name).join(', '))}) and will be signed out.` : ''} Their past actions stay in Activity Logs. This cannot be undone; to pause access instead, use Deactivate.</p>
+        <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="udGo">Delete account</button></div>`);
+      $('#udGo').onclick = async () => {
+        if (!SERVER) { S.users = S.users.filter(y => y.id !== x.id); closeModal(); commit('edit', `Deleted the account “${x.username}”`); return render(); }
+        const r = await R.api('DELETE', '/users/' + x.id); closeModal();
+        if (!r.ok) return toast(r.data.error || 'Could not delete the account');
+        toast(`${x.name}'s account was deleted`); if (r.data.tvsSignedOut) R.refreshTvs(); await self.load();
+      };
+    });
     $$('[data-reset]').forEach(b => b.onclick = () => {
       const x = self.list.find(y => y.id === b.dataset.reset);
       modal(`<h2>Reset ${esc(x.name)}'s password?</h2><p>Their current password stops working and they are signed out of the dashboard. You get a new one-time password to give them. Signed-in TVs stay signed in.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="rsGo">Reset password</button></div>`);

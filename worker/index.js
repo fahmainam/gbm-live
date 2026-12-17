@@ -142,6 +142,7 @@ export class Hub extends DurableObject {
       if (path === '/users' && m === 'POST') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.createUser(req, user); }
       const um = path.match(/^\/users\/([a-z0-9_]+)(\/reset)?$/);
       if (um && m === 'PATCH') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.updateUser(req, user, um[1]); }
+      if (um && !um[2] && m === 'DELETE') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.deleteUser(user, um[1]); }
       if (um && um[2] && m === 'POST') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.resetUser(user, um[1]); }
       if (path === '/tvs' && m === 'GET') return json({ tvs: await this.tvList() });
       const tm = path.match(/^\/tvs\/([a-z0-9-]+)(\/signout)?$/);
@@ -310,6 +311,25 @@ export class Hub extends DurableObject {
     await this.ctx.storage.delete('fail:' + u.username);
     await this.audit(admin, `Reset the password for ${u.name}`);
     return json({ user: this.pub(u), tempPassword: password });
+  }
+
+  // Removes the account for good: its password, sessions, and any TVs signed in with it.
+  async deleteUser(admin, id) {
+    const users = await this.users(); const u = users.find(x => x.id === id); if (!u) return fail(404, 'No such user.');
+    if (u.id === admin.id) return fail(400, 'You cannot delete your own account.');
+    if (u.role === 'SUPER_ADMIN' && users.filter(x => x.role === 'SUPER_ADMIN' && x.active !== false && x.id !== u.id).length < 1) return fail(400, 'At least one Super Admin is required.');
+    await this.ctx.storage.put('users', users.filter(x => x.id !== id));
+    await this.ctx.storage.delete('cred:' + u.username); await this.ctx.storage.delete('fail:' + u.username);
+    await this.dropSessions(u.id);
+    const tvs = (await this.ctx.storage.get('tvs')) || {}; let tvCount = 0;
+    for (const t of Object.values(tvs)) if (t.userId === u.id && t.signedIn) {
+      t.signedIn = false; tvCount++;
+      for (const ws of this.ctx.getWebSockets('tv')) if ((ws.deserializeAttachment() || {}).deviceId === t.id) { try { ws.send(JSON.stringify({ t: 'signedout' })); ws.close(4001, 'signed out'); } catch (e) {} }
+    }
+    if (tvCount) { await this.ctx.storage.put('tvs', tvs); this.notify({ t: 'tvs' }, 'dash'); }
+    for (const ws of this.ctx.getWebSockets('dash')) if ((ws.deserializeAttachment() || {}).userId === u.id) { try { ws.send(JSON.stringify({ t: 'signedout' })); ws.close(4001, 'deleted'); } catch (e) {} }
+    await this.audit(admin, `Deleted the account “${u.username}” (${u.name})${tvCount ? `, which signed out ${tvCount} TV${tvCount === 1 ? '' : 's'}` : ''}`);
+    return json({ ok: true, tvsSignedOut: tvCount });
   }
 
   async dropSessions(userId, onlyKind) {
