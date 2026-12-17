@@ -253,7 +253,7 @@
     emit(m) { remote.listeners.forEach(f => { try { f(m); } catch (e) { console.error(e); } }); },
     async pull(feedFor) {
       if (remote.kind === 'tv' || feedFor) {
-        const r = await remote.api('GET', feedFor ? '/preview/feed?device=' + encodeURIComponent(feedFor) : '/tv/feed'); if (!r.ok) return r;
+        const r = await remote.api('GET', !feedFor ? '/tv/feed' : /^tl:/.test(feedFor) ? '/preview/timeline?id=' + encodeURIComponent(feedFor.slice(3)) + '&concept=' + encodeURIComponent(remote.testLook || '') : '/preview/feed?device=' + encodeURIComponent(feedFor)); if (!r.ok) return r;
         if (feedFor) remote.feedFor = feedFor;
         remote.cache = r.data.state; remote.tv = r.data.tv; remote.publishedAt = r.data.publishedAt; return r;
       }

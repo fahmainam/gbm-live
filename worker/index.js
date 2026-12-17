@@ -133,6 +133,7 @@ export class Hub extends DurableObject {
       const st = await this.getState(); const perms = permsFor(user.role, st.data.settings); const can = p => perms.includes(p);
 
       if (path === '/state' && m === 'GET') return json({ version: st.version, state: Object.assign({}, st.data, { screens: await this.tvList() }), published: await this.publishedSummary() });
+      if (path === '/preview/timeline' && m === 'GET') return this.testFeed(url.searchParams.get('id'), url.searchParams.get('concept'), url.searchParams.get('lang'));
       if (path === '/preview/feed' && m === 'GET') { const id = url.searchParams.get('device'); const tvs = (await this.ctx.storage.get('tvs')) || {}; if (!tvs[id]) return fail(404, 'No such TV.'); const owner = (await this.users()).find(u => u.id === tvs[id].userId) || user; return this.tvFeed(owner, { deviceId: id }); }
       if (path === '/state' && m === 'PUT') return this.putState(req, user, perms, st);
       if (path === '/publish' && m === 'POST') return this.publish(req, user, perms, st);
@@ -486,6 +487,24 @@ export class Hub extends DurableObject {
     return Object.values(tvs).filter(t => t.signedIn).map(t => {
       const u = users.find(x => x.id === t.userId); const mem = this.live[t.id] || {};
       return Object.assign({}, t, mem, { saved: undefined, allowed: u && u.timelines && u.timelines.length ? u.timelines : null, username: u ? u.username : '', connected: live.has(t.id), online: live.has(t.id) });
+    });
+  }
+  // Test player: what a TV on this timeline would play right now (the published copy), without creating a TV.
+  async testFeed(id, concept, lang) {
+    const p = (await this.ctx.storage.get('published')) || { timelines: {}, anns: {} };
+    const st = await this.getState();
+    const tl = p.timelines[id] || p.timelines[Object.keys(p.timelines)[0]];
+    const items = tl ? tl.items : [];
+    const look = ['network', 'studio', 'minimal'].includes(concept) ? concept : 'network';
+    return json({
+      server: true, tv: null,
+      state: {
+        announcements: items.map(x => p.anns[x]).filter(Boolean),
+        playlists: tl ? [{ id: tl.id, name: tl.name, items }] : [],
+        screens: [{ id: 'test', name: 'Test player', location: '', playlist: tl ? tl.id : '', concept: look, lang: ['en', 'ar', 'bi'].includes(lang) ? lang : 'en' }],
+        settings: p.settings || {}, ticker: p.ticker || [], override: st.data.override || null, media: []
+      },
+      publishedAt: tl ? tl.at : null
     });
   }
   async tvFeed(user, sess) {

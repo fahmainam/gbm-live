@@ -86,6 +86,16 @@ GBM.subscribe(m => {
   if (SERVER && m.t === 'hb' && ['dashboard', 'live', 'screens'].includes(view)) { const v = V[view]; if (v.tick) v.tick(); }
 });
 document.addEventListener('click', e => { if (e.target.closest('[data-tvlink]')) shareLink('TV sign-in page', location.origin + '/player', 'Open this address in the browser or kiosk app on each office TV, then sign in with a TV account from Users &amp; Roles. The TV then shows up under Screen Management with its name and location.'); });
+// Test player: opens a full-screen player in a new tab that plays a timeline exactly like a TV (published copy, sound, music).
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-testplayer]')) return;
+  const tls = SERVER ? myTimelines() : S.playlists;
+  modal(`<h2>Test player</h2><p class="small muted">Opens a new tab that plays a timeline the way a TV would${SERVER ? ': the last published version' : ''}, with video sound and background music. It does not appear under Screen Management.</p>
+    <label>Timeline<select id="tpTl">${tls.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+    <label>Look<select id="tpLook"><option value="network">News Network</option><option value="studio">Studio Split</option><option value="minimal">Minimal Corporate</option></select></label>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tpGo">Open test player</button></div>`);
+  $('#tpGo').onclick = () => { const tl = $('#tpTl').value, lk = $('#tpLook').value; window.open(`player.html?test&${SERVER ? 'timeline' : 'playlist'}=${encodeURIComponent(tl)}&concept=${lk}`, '_blank'); closeModal(); };
+});
 const emptyTvs = () => `<div class="card"><div class="empty"><h2>No TVs are signed in</h2><p class="muted">On each office TV, open <code>${esc(location.origin)}/player</code> and sign in with a TV account from Users &amp; Roles. Signed-in TVs appear here by name and location.</p><button class="btn" data-tvlink>TV sign-in link &amp; QR</button></div></div>`;
 setInterval(() => { const v = V[view]; if (v && v.tick) v.tick(); }, 2000);
 
@@ -152,7 +162,7 @@ function dashSel() {
 }
 V.live = {
   html() {
-    if (SERVER && !S.screens.length) return emptyTvs();
+    if (SERVER && !S.screens.length) return emptyTvs() + '<div class="card" style="margin-top:14px"><p style="margin:0">No TV handy? <button class="btn sm" data-testplayer>▶ Open the test player</button> to watch and hear a timeline full screen on this computer.</p></div>';
     return `<p class="muted" style="margin-top:0">${SERVER ? 'Each frame shows what a signed-in TV is playing: the published version of its timeline.' : 'Each frame below is a real player connected to the same broadcast engine, the way four office televisions would be. Changes you make anywhere in the dashboard reach them within a second.'}</p>
     <div class="grid wall">${S.screens.map(s => `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><b>${esc(s.name)}${s.location ? ` <span class="small muted">· ${esc(s.location)}</span>` : ''}</b><span class="small muted" id="st-${s.id}"></span></div>${tv(SERVER ? `player.html?screen=${encodeURIComponent(s.id)}&embed&live` : `player.html?screen=${s.id}`)}</div>`).join('')}</div>`;
   },

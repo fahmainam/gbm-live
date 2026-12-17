@@ -3,7 +3,7 @@
    or the Claude preview) the player runs the local demo as before. */
 (async () => {
   const P = new URLSearchParams(location.search + '&' + location.hash.slice(1));
-  const asDash = P.has('embed') || P.has('preview') || P.has('intro');
+  const asDash = P.has('embed') || P.has('preview') || P.has('intro') || P.has('test');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const start = () => { const s = document.createElement('script'); s.src = 'player.js'; document.body.appendChild(s); };
   const R = GBM.remote;
@@ -11,6 +11,7 @@
   if (!on) return start();
   if (asDash) {
     if (!R.user) return message('Sign in to the GBM LIVE dashboard to see this preview.');
+    if (P.has('test')) { R.testLook = P.get('concept') || ''; const r = await R.pull('tl:' + (P.get('timeline') || 'main')); if (!r.ok) return message(r.data.error || 'Could not load the timeline.'); if (!r.data.state.playlists.length) return message('Nothing has been published on this timeline yet. Press Publish in the dashboard first.'); }
     if (P.has('live') && P.get('screen')) { const r = await R.pull(P.get('screen')); if (!r.ok) return message(r.data.error || 'This TV is not signed in.'); }
     return start();
   }

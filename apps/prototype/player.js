@@ -8,6 +8,7 @@
   const PREVIEW = P.get('preview');           // play a single announcement in a loop
   const FORCE_CONCEPT = P.get('concept');
   const EMBED = P.has('embed');
+  const TEST = P.has('test');           // test player opened from the dashboard: like a TV, but not counted as one
   let state = GBM.load();
   let idx = 0, lastCat = null, cur = null, curIntro = null, stopScene = null, generation = 0;
   let interrupt = null; const newInterrupt = () => { let r; const p = new Promise(x => (r = x)); p.fire = r; return p; };
@@ -302,13 +303,13 @@
     }
   }
   function logPlay(a, start, status) {
-    if (PREVIEW || EMBED) return;
+    if (PREVIEW || EMBED || TEST) return;
     GBM.logPlay({ ann: a.id, title: a.title, screen: SCREEN, start: new Date(start).toISOString(), end: new Date().toISOString(), secs: Math.round((Date.now() - start) / 100) / 10, status });
   }
 
   /* ---------- heartbeat / acks / live updates ---------- */
   function heartbeatNow() {
-    if (PREVIEW || EMBED) return;
+    if (PREVIEW || EMBED || TEST) return;
     const o = GBM.activeOverride(state, SCREEN);
     GBM.heartbeat(SCREEN, { now: cur ? cur.title : (o ? o.title : 'Fallback'), ann: cur && cur.id, playlist: screenCfg().playlist, concept: concept(), app: 'web-player 0.1 (prototype)', res: `${screen.width}×${screen.height}`, online: navigator.onLine, ack: ovShown || (o && o.id) || null });
   }
@@ -345,6 +346,12 @@
     GBMMusic.setLevel(!hasSound || rule === 'keep' ? 1 : rule === 'pause' ? 0 : 0.2, hasSound ? .4 : 1);
   }
   applyConcept(); setMode(false); buildTicker(); heartbeatNow(); syncMusic();
+  if (TEST) {
+    const g = document.createElement('div'); g.id = 'testgate';
+    g.innerHTML = `<div><div class="tg-k">TEST PLAYER</div><h2>Plays exactly what a TV on this timeline shows, with sound and background music.</h2><button id="tgGo">▶ Start full screen with sound</button><p>Press Esc to leave full screen, → to skip to the next item. It is not counted as a TV.</p></div>`;
+    document.body.appendChild(g);
+    g.querySelector('#tgGo').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => {}); g.remove(); syncMusic(); };
+  }
   // Browsers block sound until someone taps or presses a key; say so on screen instead of staying silent.
   if (global_music_ok()) setInterval(() => {
     const blockedNow = GBMMusic.state.suspended; let h = document.getElementById('soundhint');
