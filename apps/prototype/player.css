@@ -243,7 +243,29 @@ body.cursor{cursor:default}
 .c-studio .joiner h3,.c-minimal .joiner h3{font-size:28px;margin:10px 0 0}
 .c-minimal .joiner .who{color:var(--navy)}
 #ticker.itemoff{transform:translateY(100%)}
-.c-network .tall .media-fit{left:auto;right:calc(var(--safe)*1% + 20px);top:140px;width:44%;height:800px;object-position:center top;filter:drop-shadow(0 30px 60px rgba(0,0,0,.45))}
+.c-network .tall .media-fit{left:0;right:0;top:130px;width:100%;height:calc(100% - 230px);object-fit:contain;filter:drop-shadow(0 30px 60px rgba(0,0,0,.45))}
+.c-network #l3.side{width:560px}
+.c-network #l3.side h1{font-size:38px}.c-network #l3.side p{font-size:22px}.c-network #l3.side .meta{flex-wrap:wrap;gap:6px 18px;font-size:16px}
+.c-network #l3.side .qr{width:140px;padding:8px}.c-network #l3.side .qr svg,.c-network #l3.side .qr img{width:122px;height:122px}
+.c-network #l3.compact .l3-cat{display:none}.c-network #l3.compact .l3-body{border-left:6px solid var(--acc);padding:16px 26px}.c-network #l3.compact h1{font-size:44px}.c-network #l3.compact p{font-size:24px;margin-top:6px}.c-network #l3.compact .meta{margin-top:8px}
+.c-network #l3.compact .qr{width:150px;padding:8px}.c-network #l3.compact .qr svg,.c-network #l3.compact .qr img{width:132px;height:132px}
+/* image gallery: up to 3 side by side, more scroll right to left */
+.gal{position:absolute;left:calc(var(--safe)*1%);right:calc(var(--safe)*1%);top:140px;bottom:330px;overflow:hidden;z-index:1}
+.notext .gal,.full .gal{top:130px;bottom:104px}
+.c-studio .gal,.c-minimal .gal{left:24px;right:24px;top:24px;bottom:24px}
+.notext.c-studio .gal,.notext.c-minimal .gal{left:calc(var(--safe)*1%);right:calc(var(--safe)*1%);top:130px;bottom:104px}
+.gal-track{height:100%;display:flex;align-items:center;justify-content:center;gap:28px}
+.gal-track img{height:100%;min-width:0;object-fit:contain;filter:drop-shadow(0 24px 50px rgba(0,0,0,.45))}
+.gal.n2 .gal-track img{max-width:calc(50% - 14px)}.gal.n3 .gal-track img{max-width:calc(33.3% - 19px)}
+.gal.run{left:0;right:0}
+.gal.run .gal-track{width:max-content;justify-content:flex-start;gap:0;will-change:transform}
+.gal.run .gal-track img{width:auto;margin-right:32px}
+@keyframes galrun{from{transform:translateX(0)}to{transform:translateX(var(--run))}}
+/* title and description hidden: the media gets the whole screen in every look */
+.notext #l3{display:none}
+.notext.c-studio #panel,.notext.c-minimal #panel{display:none}
+.notext.c-studio #visual,.notext.c-minimal #visual{left:0;top:0;width:100%;height:100%;border-radius:0;box-shadow:none;outline:0}
+.notext.c-studio .tall .media-fit,.notext.c-minimal .tall .media-fit{top:130px;height:calc(100% - 230px)}
 .c-network .tall:after{display:none}
 .full .tall .media-fit{inset:0!important;width:100%!important;height:100%!important;filter:none}
 

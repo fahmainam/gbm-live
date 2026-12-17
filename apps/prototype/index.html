@@ -84,6 +84,8 @@ textarea{min-height:84px;resize:vertical}
 .drop{border:2px dashed var(--line);border-radius:12px;padding:22px;text-align:center;cursor:pointer;color:var(--muted)}
 .drop.over{border-color:var(--acc);background:var(--accbg)}
 .thumb{width:120px;aspect-ratio:16/9;border-radius:8px;object-fit:cover;background:#000}
+.galed{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:8px}
+.gitem{display:flex;flex-direction:column;gap:6px;min-width:0}.gitem .thumb{width:100%;object-fit:contain}.gitem .small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* timeline */
 .tl-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
 .tl{overflow-x:auto;padding-bottom:10px}

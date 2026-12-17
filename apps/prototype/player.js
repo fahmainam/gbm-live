@@ -113,9 +113,33 @@
     return `<div class="emblem in"><div class="em-ring" data-photo="${a.person && a.person.photoId ? 1 : ''}">${inner}</div>${a.person ? `<div class="em-name">${esc(a.person.name)}</div><div class="em-sub">${esc(a.person.title)}</div>` : `<div class="em-sub">${esc(L === 'ar' ? cat.ar : cat.name)}</div>`}</div>`;
   }
 
+  // Title and description can be hidden when the item has media; the media then gets the whole screen.
+  function textHidden(a) { return (a.hideText || a.lowerThird === false) && GBM.mediaList(a).length > 0; }
+  function layoutClasses(a) { document.body.classList.toggle('full', a.layout === 'fullscreen'); document.body.classList.toggle('notext', textHidden(a)); }
+  // Several images: up to 3 side by side; more than 3 scroll right to left in a loop.
+  async function renderGallery(v, urls) {
+    const many = urls.length > 3; v.classList.add('gallery');
+    v.innerHTML = `<img class="media-bg" src="${urls[0]}" alt=""><div class="gal ${many ? 'run' : 'n' + urls.length}"><div class="gal-track">${(many ? urls.concat(urls) : urls).map(u => `<img src="${u}" alt="">`).join('')}</div></div>`;
+    const els = [...v.querySelectorAll('.gal-track img')];
+    await Promise.all(els.map(i => new Promise(r => { if (i.complete) return r(); i.onload = r; i.onerror = r; setTimeout(r, 4000); })));
+    const bad = new Set(els.filter(i => !i.naturalWidth).map(i => i.getAttribute('src'))); els.forEach(i => { if (bad.has(i.getAttribute('src'))) i.remove(); });
+    if (!v.querySelector('.gal-track img')) { v.innerHTML = ''; return null; }
+    if (!many) return { videoEl: null };
+    const track = v.querySelector('.gal-track'); const half = track.scrollWidth / 2; const secs = Math.max(8, half / 110);
+    track.style.setProperty('--run', (-half) + 'px'); track.style.animation = `galrun ${secs.toFixed(1)}s linear infinite`;
+    return { videoEl: null, minSecs: Math.ceil(secs) };
+  }
+
   async function renderVisual(a) {
     const v = $('#visual'); if (stopScene) { stopScene(); stopScene = null; } v.innerHTML = ''; v.className = a.fit === 'cover' ? 'fit-cover' : '';
-    const m = a.media; let videoEl = null;
+    layoutClasses(a);
+    const items = GBM.mediaList(a); let videoEl = null;
+    const imgs = items.filter(x => x.kind === 'image');
+    if (imgs.length >= 2) {
+      const urls = (await Promise.all(imgs.map(x => GBM.mediaURL(x)))).filter(Boolean);
+      if (urls.length >= 2) { const g = await renderGallery(v, urls); if (g) return g; }
+    }
+    const m = items[0];
     if (m && (m.id || m.src)) {
       const url = await GBM.mediaURL(m);
       if (url && m.kind === 'image') {
@@ -128,6 +152,7 @@
         videoEl = v.querySelector('.media-fit'); const bgv = v.querySelector('.media-bg');
         videoEl.muted = !state.settings.audio || P.has('muted') || (a.volume === 0); videoEl.volume = (a.volume ?? 80) / 100;
         const ok = await new Promise(r => { videoEl.onloadeddata = () => r(true); videoEl.onerror = () => r(false); setTimeout(() => r(videoEl.readyState >= 2), 4000); });
+        if (ok && videoEl.videoWidth && videoEl.videoHeight > videoEl.videoWidth * .9) v.classList.add('tall'); // phone-shaped video: centred with blurred fill
         if (ok) { try { await videoEl.play(); } catch (e) { videoEl.muted = true; try { await videoEl.play(); } catch (e2) {} } bgv.play().catch(() => {}); return { videoEl }; }
         console.warn('video failed, using branded fallback'); v.innerHTML = ''; videoEl = null;
       }
@@ -147,13 +172,15 @@
     const cat = GBM.CATEGORIES[a.category] || GBM.CATEGORIES.corporate; const L = lang();
     const st = document.documentElement.style; st.setProperty('--cat', cat.color); st.setProperty('--acc', cat.accent === '#FFFFFF' ? '#fff' : cat.accent);
     $('#catchip').textContent = L === 'ar' ? cat.ar : cat.name; $('#catchip').style.visibility = a.category === 'channel' ? 'hidden' : 'visible';
-    document.body.classList.toggle('full', a.layout === 'fullscreen');
+    layoutClasses(a);
     $('#top').style.opacity = a.brandingOff ? 0 : 1;
     $('#ticker').classList.toggle('itemoff', a.ticker === false);
     // lower third (concept 1)
     const l3 = $('#l3'); l3.classList.remove('on');
-    const hasMedia = !!(a.media && (a.media.id || a.media.src));
-    const wantL3 = a.lowerThird !== false && a.layout !== 'fullscreen' && concept() === 'network' && (hasMedia || !['ident', 'joiner', 'countdown', 'visitor'].includes(a.type)) && hasMedia;
+    const hasMedia = GBM.mediaList(a).length > 0;
+    l3.classList.toggle('side', $('#visual').classList.contains('tall'));
+    l3.classList.toggle('compact', $('#visual').classList.contains('gallery'));
+    const wantL3 = !textHidden(a) && a.layout !== 'fullscreen' && concept() === 'network' && (hasMedia || !['ident', 'joiner', 'countdown', 'visitor'].includes(a.type)) && hasMedia;
     if (wantL3) {
       l3.innerHTML = `<div class="l3-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div><div class="l3-body" ${L === 'ar' ? 'dir="rtl"' : ''}><h1>${esc(T(a, 'title'))}</h1><p>${esc(T(a, 'subtitle'))}</p><div class="meta"><span>${esc(a.department || '')}</span><span>${esc(a.source || '')}</span><span>${GBM.dohaDate(new Date(a.publishedAt || a.createdAt), 'en')}</span></div></div>${a.qr ? `<div class="qr">${qrSVG(a.qr)}<small>Scan to learn more</small></div>` : ''}`;
       setTimeout(() => l3.classList.add('on'), 500);
@@ -247,7 +274,7 @@
         }
         lastCat = a.category;
         // 2. content
-        const { videoEl } = await pre; renderChrome(a, upcoming);
+        const { videoEl, minSecs } = await pre; renderChrome(a, upcoming);
         let res;
         if (videoEl && a.playToEnd) {
           const dur = isFinite(videoEl.duration) ? videoEl.duration : a.duration;
@@ -256,7 +283,7 @@
           res = await Promise.race([new Promise(r => { videoEl.onended = () => r('time'); videoEl.onerror = () => r('error'); }), wait((remain + 3) * 1000)]);
         } else {
           if (videoEl) videoEl.loop = true;
-          const ms = (+a.duration || 10) * 1000;
+          const ms = Math.max(+a.duration || 10, minSecs || 0) * 1000; // a scrolling gallery gets at least one full pass
           const un = setTimeout(() => showUpNext(upcoming[0]), Math.max(0, ms - 5000));
           // live countdown refresh
           const cd = setInterval(() => { const c = document.querySelector('.countdown[data-to]'); if (c && c.dataset.to) c.innerHTML = countdownHTML(c.dataset.to); }, 1000);

@@ -213,6 +213,8 @@
     if (screenId && o.targets && !o.targets.includes('all') && !o.targets.includes(screenId)) return null;
     return o;
   }
+  // Ordered media of an announcement: its gallery when it has one, else its single media.
+  function mediaList(a) { if (!a) return []; if (Array.isArray(a.gallery) && a.gallery.length) return a.gallery.filter(m => m && (m.id || m.src)); return a.media && (a.media.id || a.media.src) ? [a.media] : []; }
   function itemSeconds(a, s) { const intro = (a.intro && a.intro.enabled) ? (+a.intro.duration || 0) : 0; return intro + (+a.duration || 0) + 0.8; }
 
   /* ---------- IndexedDB media store ---------- */
@@ -320,5 +322,5 @@
   function fmtDur(s) { s = Math.round(s); const m = Math.floor(s / 60), r = s % 60; return m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`; }
 
   global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
-    heartbeat, heartbeats, logPlay, playLog, whyNot, eligible, activeOverride, itemSeconds, mediaPut, mediaURL, dohaTime, dohaDate, hijriDate, fmtDur };
+    heartbeat, heartbeats, logPlay, playLog, whyNot, eligible, activeOverride, itemSeconds, mediaList, mediaPut, mediaURL, dohaTime, dohaDate, hijriDate, fmtDur };
 })(window);

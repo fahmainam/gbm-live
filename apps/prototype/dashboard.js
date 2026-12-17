@@ -253,13 +253,16 @@ V.create = {
     </div>`;
   },
   s2(w) {
-    const m = w.media;
-    return `<div class="drop" id="drop" tabindex="0">Drop images or videos here, or <u>choose files</u><div class="small">PNG, JPG, WebP, SVG (sanitised) · MP4, MOV, WebM · PDF and PowerPoint conversion arrives with the media service</div><input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/quicktime,video/webm" hidden></div>
+    const list = GBM.mediaList(w); const m = list[0];
+    return `<div class="drop" id="drop" tabindex="0">Drop images or a video here, or <u>choose files</u><div class="small">Add up to ${GAL_MAX} images to show them together: up to 3 sit side by side, more than 3 scroll across the screen from right to left. Phone-shaped (portrait) videos and posters are centred with a blurred copy behind.</div><div class="small">PNG, JPG, WebP, SVG (sanitised) · MP4, MOV, WebM</div><input type="file" id="file" multiple accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/quicktime,video/webm" hidden></div>
       <div id="upmsg" class="small" style="margin-top:10px"></div>
-      ${m ? `<div class="row" style="margin-top:14px"><div id="mthumb"></div><div><b>${esc(m.name)}</b><div class="small muted">${m.kind} · ${m.w}×${m.h}${m.dur ? ' · ' + GBM.fmtDur(m.dur) : ''} · ${(m.size / 1048576).toFixed(1)} MB</div>
-        <div class="row" style="margin-top:8px"><label class="f" style="font-weight:400"><span>Fit</span><select id="fit" style="width:auto"><option value="contain" ${w.fit !== 'cover' ? 'selected' : ''}>Contain with blurred fill (never crops)</option><option value="cover" ${w.fit === 'cover' ? 'selected' : ''}>Fill the screen (crops edges)</option></select></label>
-        <button class="btn sm ghost" id="rmMedia">Remove media</button></div></div></div>` : '<p class="muted small">No media: GBM LIVE will generate a branded motion background from the category and text.</p>'}
-      ${S.media.length ? `<h2 style="margin-top:18px">Or pick from the media library</h2><div class="row">${S.media.slice(-8).map(x => `<button class="btn sm ghost" data-pick="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : ''}`;
+      ${list.length > 1 ? `<h2 style="margin-top:16px">Gallery · ${list.length} images</h2><p class="small muted">${list.length > 3 ? 'More than 3 images: they scroll from right to left in this order and repeat.' : 'Shown side by side, centred.'} Use the arrows to change the order.</p>
+        <div class="galed">${list.map((x, i) => `<div class="gitem"><div id="gth-${i}" class="thumb"></div><div class="small" title="${esc(x.name)}">${i + 1}. ${esc(x.name)}</div><div class="row" style="gap:4px"><button class="btn sm ghost" data-gmv="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Move earlier">◀</button><button class="btn sm ghost" data-gmv="${i}" data-d="1" ${i < list.length - 1 ? '' : 'disabled'} aria-label="Move later">▶</button><button class="btn sm ghost" data-grm="${i}" style="color:var(--red)">Remove</button></div></div>`).join('')}</div>
+        <button class="btn sm ghost" id="rmMedia" style="margin-top:10px">Remove all images</button>`
+      : m ? `<div class="row" style="margin-top:14px"><div id="mthumb"></div><div><b>${esc(m.name)}</b><div class="small muted">${m.kind} · ${m.w}×${m.h}${m.h > m.w ? ' (portrait)' : ''}${m.dur ? ' · ' + GBM.fmtDur(m.dur) : ''} · ${(m.size / 1048576).toFixed(1)} MB</div>
+        <div class="row" style="margin-top:8px"><label class="f" style="font-weight:400"><span>Fit</span><select id="fit" style="width:auto"><option value="contain" ${w.fit !== 'cover' ? 'selected' : ''}>Centred with blurred fill (never crops)</option><option value="cover" ${w.fit === 'cover' ? 'selected' : ''}>Fill the screen (crops edges)</option></select></label>
+        <button class="btn sm ghost" id="rmMedia">Remove media</button></div>${m.kind === 'image' ? '<p class="small muted">Add more images to make a gallery.</p>' : ''}</div></div>` : '<p class="muted small">No media: GBM LIVE will generate a branded motion background from the category and text.</p>'}
+      ${S.media.length ? `<h2 style="margin-top:18px">Or add from the media library</h2><div class="row">${S.media.slice(-12).map(x => `<button class="btn sm ghost" data-pick="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : ''}`;
   },
   s3(w) {
     return `<div class="form"><label class="f">Layout<select id="layout"><option value="news" ${w.layout !== 'fullscreen' ? 'selected' : ''}>Branded broadcast layout (follows each screen's concept)</option><option value="fullscreen" ${w.layout === 'fullscreen' ? 'selected' : ''}>Fullscreen content</option></select></label>
@@ -274,7 +277,7 @@ V.create = {
   s4(w) {
     return `<div class="form"><label class="f">Display duration (seconds)<input type="number" id="duration" min="3" max="600" value="${w.duration}"></label>
       ${w.media && w.media.kind === 'video' ? `<label class="f">Video<select id="playToEnd"><option value="1" ${w.playToEnd ? 'selected' : ''}>Play until it finishes (${w.media.dur ? GBM.fmtDur(w.media.dur) : 'auto'})</option><option value="0" ${!w.playToEnd ? 'selected' : ''}>Loop for the display duration</option></select></label><label class="f">Volume (%)<input type="number" id="volume" min="0" max="100" value="${w.volume ?? 80}"></label>` : ''}
-      <label class="f"><span>Lower-third</span><select id="lowerThird"><option value="1" ${w.lowerThird ? 'selected' : ''}>Show</option><option value="0" ${!w.lowerThird ? 'selected' : ''}>Hide</option></select></label>
+      <label class="f"><span>Title and description on screen</span><select id="hideText"><option value="0" ${!(w.hideText || w.lowerThird === false) ? 'selected' : ''}>Show</option><option value="1" ${w.hideText || w.lowerThird === false ? 'selected' : ''}>Hide: the media fills the screen</option></select><span class="h">${GBM.mediaList(w).length ? 'Hiding works in every look (network, studio, minimal).' : 'Only applies when the announcement has an image, gallery or video.'}</span></label>
       <label class="f"><span>Ticker</span><select id="tickerOn"><option value="1" ${w.ticker !== false ? 'selected' : ''}>Show</option><option value="0" ${w.ticker === false ? 'selected' : ''}>Hide during this item</option></select></label>
       <label class="f"><span>Channel branding</span><select id="brandingOff"><option value="0" ${!w.brandingOff ? 'selected' : ''}>Show top bar</option><option value="1" ${w.brandingOff ? 'selected' : ''}>Hide top bar</option></select></label>
       <label class="f">Minimum gap between repeats (minutes)<input type="number" id="minGapMin" min="0" value="${w.minGapMin || 0}"></label></div>
@@ -289,7 +292,7 @@ V.create = {
   },
   s6(w) {
     return `<div class="grid split"><div><div id="pvwrap"></div><div class="row" style="margin-top:12px"><button class="btn ghost sm" id="pvRefresh">Refresh preview</button>${['network', 'studio', 'minimal'].map(c => `<button class="btn sm ghost" data-pvc="${c}">${c}</button>`).join('')}</div></div>
-      <div class="card" style="box-shadow:0 0 0 1px var(--line)"><h2>Ready to publish</h2><table class="small">${[['Headline', w.title], ['Category', C[w.category].name], ['Intro', w.intro.enabled ? GBM.INTRO_TEMPLATES[w.intro.template] : 'Off'], ['Slot', GBM.fmtDur(GBM.itemSeconds(w))], ['Starts', w.start ? fmtDT(w.start) : 'Immediately'], ['Ends', w.end ? fmtDT(w.end) : 'No expiry'], ['Screens', w.targets.join(', ')], ['Timelines', w._playlists.map(id => (S.playlists.find(p => p.id === id) || { name: id }).name).join(', ') || 'None'], ['Visibility', w.visibility]].map(([k, v]) => `<tr><td class="muted">${k}</td><td>${esc(v)}</td></tr>`).join('')}</table>
+      <div class="card" style="box-shadow:0 0 0 1px var(--line)"><h2>Ready to publish</h2><table class="small">${[['Headline', w.title], ['Category', C[w.category].name], ['Intro', w.intro.enabled ? GBM.INTRO_TEMPLATES[w.intro.template] : 'Off'], ['Media', (l => l.length > 1 ? `Gallery of ${l.length} images${l.length > 3 ? ', scrolling' : ''}` : l.length ? `${l[0].kind}${l[0].h > l[0].w ? ' (portrait)' : ''}` : 'Branded motion background')(GBM.mediaList(w)) + ((w.hideText || w.lowerThird === false) && GBM.mediaList(w).length ? ' · title hidden' : '')], ['Slot', GBM.fmtDur(GBM.itemSeconds(w))], ['Starts', w.start ? fmtDT(w.start) : 'Immediately'], ['Ends', w.end ? fmtDT(w.end) : 'No expiry'], ['Screens', w.targets.join(', ')], ['Timelines', w._playlists.map(id => (S.playlists.find(p => p.id === id) || { name: id }).name).join(', ') || 'None'], ['Visibility', w.visibility]].map(([k, v]) => `<tr><td class="muted">${k}</td><td>${esc(v)}</td></tr>`).join('')}</table>
       ${!w.title ? '<p class="small" style="color:var(--red)">Add a headline before publishing.</p>' : ''}
       <div class="row" style="margin-top:14px"><button class="btn ${can('content.approve') ? 'ghost' : ''}" id="wSubmit">Submit for approval</button>${can('content.approve') ? `<button class="btn" id="wPublish" ${w.title ? '' : 'disabled'}>${w.start && Date.parse(w.start) > Date.now() ? 'Approve and schedule' : SERVER ? 'Approve' : 'Publish now'}</button>` : ''}</div>
       ${SERVER ? '<p class="small muted">Approved items reach TVs when their timeline is published.</p>' : ''}</div></div>`;
@@ -303,7 +306,7 @@ V.create = {
     if (v('t_title') !== undefined) { w.intro = Object.assign(w.intro || {}, { title: v('t_title').trim(), text: v('t_text').trim() }); }
     if (v('countdownTo') !== undefined) w.countdownTo = fromLocalInput(v('countdownTo'));
     if (v('i_tpl') !== undefined) { w.intro = { template: v('i_tpl'), duration: +v('i_dur') || 0, enabled: v('i_on') === '1' && v('i_tpl') !== 'none' }; }
-    if (v('duration') !== undefined) { w.duration = Math.max(3, +v('duration') || 10); w.lowerThird = v('lowerThird') === '1'; w.brandingOff = v('brandingOff') === '1'; w.ticker = v('tickerOn') !== '0'; w.minGapMin = +v('minGapMin') || 0; if (v('playToEnd') !== undefined) { w.playToEnd = v('playToEnd') === '1'; w.volume = +v('volume'); } }
+    if (v('duration') !== undefined) { w.duration = Math.max(3, +v('duration') || 10); w.hideText = v('hideText') === '1'; w.lowerThird = !w.hideText; w.brandingOff = v('brandingOff') === '1'; w.ticker = v('tickerOn') !== '0'; w.minGapMin = +v('minGapMin') || 0; if (v('playToEnd') !== undefined) { w.playToEnd = v('playToEnd') === '1'; w.volume = +v('volume'); } }
     if (v('start') !== undefined) { w.start = fromLocalInput(v('start')); w.end = fromLocalInput(v('end')); w.targets = $$('#targets input:checked').map(i => i.value); if (!w.targets.length) w.targets = ['all']; w._playlists = $$('#pls input:checked').map(i => i.value); }
   },
   persist(status) {
@@ -330,8 +333,11 @@ V.create = {
       drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); handleFiles([...e.dataTransfer.files]); };
       fi.onchange = () => handleFiles([...fi.files]);
       if (w.media) GBM.mediaURL(w.media).then(u => { if (!u || !$('#mthumb')) return; $('#mthumb').innerHTML = w.media.kind === 'video' ? `<video class="thumb" src="${u}" muted></video>` : `<img class="thumb" src="${u}" alt="">`; });
-      $$('[data-pick]').forEach(b => b.onclick = () => { w.media = S.media.find(m => m.id === b.dataset.pick); if (w.type === 'text') w.type = w.media.kind; render(); });
-      if ($('#rmMedia')) $('#rmMedia').onclick = () => { w.media = null; render(); };
+      GBM.mediaList(w).forEach((x, i) => { if (!$('#gth-' + i)) return; GBM.mediaURL(x).then(u => { const e = $('#gth-' + i); if (u && e) e.innerHTML = `<img class="thumb" src="${u}" alt="">`; }); });
+      $$('[data-pick]').forEach(b => b.onclick = () => { self.read(); const msg = addMedia(w, S.media.find(m => m.id === b.dataset.pick)); render(); if (msg) $('#upmsg').textContent = msg; });
+      $$('[data-grm]').forEach(b => b.onclick = () => { self.read(); const l = GBM.mediaList(w); l.splice(+b.dataset.grm, 1); setMediaList(w, l); render(); });
+      $$('[data-gmv]').forEach(b => b.onclick = () => { self.read(); const l = GBM.mediaList(w); const i = +b.dataset.gmv, j = i + +b.dataset.d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; setMediaList(w, l); render(); });
+      if ($('#rmMedia')) $('#rmMedia').onclick = () => { setMediaList(w, []); render(); };
     }
     if (ui.step === 6) {
       const pv = c => { self.persist(); GBM.save(S, 'edit'); $('#pvwrap').innerHTML = tv(`player.html?preview=${w.id}&embed&concept=${c || 'network'}&t=${Date.now()}`); };
@@ -342,27 +348,44 @@ V.create = {
     }
   }
 };
+const GAL_MAX = 12;
+// The wizard keeps media as one ordered list: one video, or 1 to GAL_MAX images (2 or more make a gallery).
+function setMediaList(w, list) {
+  w.media = list[0] || null; w.gallery = list.length > 1 ? list.slice(0, GAL_MAX) : [];
+  if (['text', 'image', 'video'].includes(w.type)) w.type = w.media ? w.media.kind : 'text';
+}
+function addMedia(w, m) {
+  if (!m) return '';
+  const cur = GBM.mediaList(w);
+  if (m.kind === 'video') { setMediaList(w, [m]); if (m.dur) { w.playToEnd = true; w.duration = Math.ceil(m.dur); } return cur.length ? 'A video plays on its own, so it replaced the images.' : ''; }
+  const imgs = cur.filter(x => x.kind === 'image');
+  if (imgs.some(x => x.id === m.id)) return `${m.name} is already in this announcement.`;
+  if (imgs.length >= GAL_MAX) return `A gallery holds up to ${GAL_MAX} images.`;
+  setMediaList(w, imgs.concat(m));
+  const n = imgs.length + 1; if (n > 3 && (+w.duration || 0) < n * 5) w.duration = n * 5; // time for the gallery to scroll past
+  return cur.some(x => x.kind === 'video') ? 'Images replaced the video.' : '';
+}
 async function handleFiles(files) {
-  const w = ui.wiz; const msg = $('#upmsg'); V.create.read();
-  for (const f of files.slice(0, 10)) {
+  const w = ui.wiz; const msg = $('#upmsg'); V.create.read(); const notes = [];
+  for (const f of files.slice(0, GAL_MAX)) {
     const ok = /^(image\/(png|jpeg|webp|svg\+xml)|video\/(mp4|quicktime|webm))$/.test(f.type);
     if (!ok) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)}: this format is not supported yet.</span>`; continue; }
     if (f.size > 500 * 1048576) { msg.textContent = `${f.name} is larger than 500 MB.`; continue; }
     if (f.type === 'image/svg+xml') { const t = await f.text(); if (/<script|on\w+\s*=|javascript:|<foreignObject/i.test(t)) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)} contains scripts and was rejected.</span>`; continue; } }
     const dup = S.media.find(m => m.name === f.name && m.size === f.size);
-    if (dup) { w.media = dup; msg.textContent = `${f.name} is already in the library, so the existing copy is used.`; continue; }
+    if (dup) { const n = addMedia(w, dup); notes.push(n || `${f.name} is already in the library, so the existing copy is used.`); continue; }
     msg.textContent = `Uploading ${f.name}…`;
     const kind = f.type.startsWith('video') ? 'video' : 'image'; const url = URL.createObjectURL(f);
     const meta = await new Promise(r => { if (kind === 'image') { const i = new Image(); i.onload = () => r({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => r({ w: 0, h: 0 }); i.src = url; } else { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => r({ w: v.videoWidth, h: v.videoHeight, dur: v.duration }); v.onerror = () => r({ w: 0, h: 0 }); v.src = url; } });
     let id; try { id = await GBM.mediaPut(f); } catch (e) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)}: ${esc(e.message)}</span>`; continue; }
     const m = { id, kind, name: f.name, size: f.size, type: f.type, w: meta.w, h: meta.h, dur: meta.dur, at: new Date().toISOString() };
-    S.media.push(m); w.media = m; if (['text', 'image', 'video'].includes(w.type)) w.type = kind;
-    if (kind === 'video' && meta.dur) { w.playToEnd = true; w.duration = Math.ceil(meta.dur); }
-    const warn = meta.w && (meta.w < 1280 || meta.h < 720) ? ` Resolution ${meta.w}×${meta.h} is below HD and may look soft on large screens.` : '';
-    msg.textContent = `Uploaded ${f.name}.${warn}`;
+    S.media.push(m); const note = addMedia(w, m);
+    const lo = Math.min(meta.w, meta.h), hi = Math.max(meta.w, meta.h);
+    const warn = meta.w && (hi < 1000 || lo < 640) ? ` Resolution ${meta.w}×${meta.h} is below HD and may look soft on large screens.` : '';
+    notes.push(`Uploaded ${f.name}.${warn}${note ? ' ' + note : ''}`);
     GBM.save(S, 'media');
   }
-  const t = msg.textContent; render(); $('#upmsg').textContent = t;
+  const t = notes.join(' ') || msg.textContent; render(); $('#upmsg').textContent = t;
 }
 
 /* ----- timeline ----- */
