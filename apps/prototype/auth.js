@@ -1,6 +1,8 @@
-/* GBM LIVE — roles, permissions and demo sign-in (prototype).
-   Production signs people in with Microsoft Entra ID (GBM Microsoft 365 accounts): there are no local
-   passwords. The prototype uses passwordless demo accounts so each role can be tried. */
+/* GBM LIVE — roles, permissions and sign-in (prototype).
+   People sign in with Google (Google Identity Services). Microsoft Entra ID can replace it later by
+   switching the provider. There are no local passwords. Only people a Super Admin has invited
+   (by email) can get in, and their role comes from the Users & Roles page.
+   Passwordless demo accounts remain available for trying each role. */
 window.GBMAuth = (() => {
   const SESSION_KEY = 'gbmlive.session.v1';
   const ROLES = {
@@ -34,6 +36,19 @@ window.GBMAuth = (() => {
   const session = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) { return null; } };
   const signIn = id => localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: id, at: new Date().toISOString() }));
   const signOut = () => localStorage.removeItem(SESSION_KEY);
+  // Decode a Google ID token's payload. The prototype has no server, so it trusts the token that Google's
+  // own script hands back; the production API verifies the signature, audience and expiry server-side.
+  function decodeJwt(t) {
+    const part = String(t || '').split('.')[1]; if (!part) return null;
+    try { const b = atob(part.replace(/-/g, '+').replace(/_/g, '/')); return JSON.parse(decodeURIComponent(b.split('').map(c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join(''))); } catch (e) { return null; }
+  }
+  // Provider settings: deployment config (config.js) first, then what a Super Admin saved in the dashboard.
+  function authConfig(settings) {
+    const c = Object.assign({ provider: 'google', googleClientId: '', allowedDomain: '' }, window.GBM_CONFIG || {}, (settings && settings.auth) || {});
+    c.googleClientId = String(c.googleClientId || '').trim(); c.allowedDomain = String(c.allowedDomain || '').trim().toLowerCase().replace(/^@/, '');
+    return c;
+  }
+  const validClientId = id => /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(String(id || '').trim());
   const validEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
-  return { ROLES, PERMS, DEMO_USERS, can, session, signIn, signOut, validEmail };
+  return { ROLES, PERMS, DEMO_USERS, can, session, signIn, signOut, validEmail, decodeJwt, authConfig, validClientId };
 })();

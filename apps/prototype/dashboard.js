@@ -113,7 +113,7 @@ V.dashboard = {
       ['Active announcements', live.length, 'eligible right now'], ['Scheduled', sched.length, 'start automatically'], ['Expiring within 7 days', exp.length, exp[0] ? esc(exp[0].title) : '—'],
       ['Pending approval', pend.length, pend.length ? 'review in Approvals' : 'all clear'], ["Today's broadcasts", today.filter(l => l.status === 'completed').length, `${today.length} plays logged`],
       ['Media storage', store, 'browser storage (prototype)'], ['System health', o ? 'Override live' : errs ? `${errs} errors` : 'Healthy', o ? esc(o.title) : 'no playback failures today']];
-    $('#kpis').innerHTML = k.map(([l, n, s], i) => `<div class="card kpi"><div class="l">${l}</div><div class="n" style="${i === 0 ? 'font-size:17px;line-height:1.3;min-height:44px' : ''}">${n}</div><div class="s">${s}</div></div>`).join('');
+    if (!$('#kpis')) return; $('#kpis').innerHTML = k.map(([l, n, s], i) => `<div class="card kpi"><div class="l">${l}</div><div class="n" style="${i === 0 ? 'font-size:17px;line-height:1.3;min-height:44px' : ''}">${n}</div><div class="s">${s}</div></div>`).join('');
     const sc = S.screens.find(s => s.id === ui.dash); const pl = S.playlists.find(p => p.id === sc.playlist);
     const L = GBM.eligible(S, sc.playlist, Date.now(), sc.id); const i = Math.max(0, L.findIndex(a => hb && a.id === hb.ann));
     $('#tvlabel').innerHTML = `<span class="dot ${hb ? 'on' : 'off'}"></span>${hb ? 'Online' : 'Connecting'} · Playlist: <b>${esc(pl.name)}</b> · Concept: ${esc(sc.concept)} · Language: ${esc(sc.lang)} · Loop length ${GBM.fmtDur(L.reduce((t, a) => t + GBM.itemSeconds(a), 0))}`;
@@ -624,25 +624,57 @@ function showLogin() {
     <div class="lg-brand"><img src="logo.svg" alt="GBM"><span>LIVE</span></div>
     <h1 id="lgT">Sign in to GBM LIVE</h1>
     <p class="muted">Broadcast control for GBM Qatar office screens.</p>
-    <button class="btn lg-ms" id="lgMs"><svg viewBox="0 0 21 21" width="18" height="18" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>Sign in with Microsoft</button>
-    <p class="small muted" id="lgMsNote">Uses your GBM Microsoft 365 account, so there is no separate GBM LIVE password. Switched on when the platform goes live.</p>
-    <div class="lg-sep"><span>Prototype demo accounts</span></div>
+    <div id="gWrap">${A.authConfig(S.settings).googleClientId ? '<div id="gBtn" class="lg-g"></div>' : `<div class="lg-note"><b>Google sign-in is not set up yet.</b> A Super Admin adds the Google client ID under Users &amp; Roles, Sign-in settings. Until then, use a demo account below.</div>`}</div>
+    <p class="small" id="gErr" role="alert" style="color:#FF8A95"></p>
+    <p class="small muted">Sign in with the Google account a GBM LIVE admin invited. There is no separate GBM LIVE password.</p>
+    <details class="lg-demo" ${A.authConfig(S.settings).googleClientId ? '' : 'open'}><summary>Use a prototype demo account</summary>
     <div class="lg-users">${users.map(u => `<button class="lg-user" data-uid="${esc(u.id)}"><span class="av">${esc(initials(u.name))}</span><span class="t"><b>${esc(u.name)}</b><small>${esc(A.ROLES[u.role].name)} · ${esc(A.ROLES[u.role].desc)}</small></span></button>`).join('')}</div>
-    <p class="small muted">Demo accounts have no password and exist only in this browser. Each one shows what that role can and cannot do.</p>
+    <p class="small muted">Demo accounts have no password and exist only in this browser. Each one shows what that role can and cannot do.</p></details>
   </div>`;
   el.style.display = 'flex'; document.body.classList.add('locked');
-  $('#lgMs').onclick = () => { $('#lgMsNote').innerHTML = '<b>Not connected yet.</b> Microsoft sign-in is added in Phase 3 once GBM IT registers the app in Entra ID. Use a demo account below for now.'; };
+  googleButton();
   el.querySelectorAll('[data-uid]').forEach(b => b.onclick = () => {
-    const u = S.users.find(x => x.id === b.dataset.uid); A.signIn(u.id); u.lastSignIn = new Date().toISOString();
-    commit('edit', 'Signed in'); view = 'dashboard'; render(); afterSignIn();
+    enter(S.users.find(x => x.id === b.dataset.uid));
   });
 }
+function enter(u, how) {
+  A.signIn(u.id); u.lastSignIn = new Date().toISOString(); if (how) u.provider = how;
+  commit('edit', how === 'google' ? 'Signed in with Google' : 'Signed in (demo account)'); view = 'dashboard'; render(); afterSignIn();
+}
+function googleButton() {
+  const cfg = A.authConfig(S.settings); if (!cfg.googleClientId || !$('#gBtn')) return;
+  const err = t => { $('#gErr').textContent = t; };
+  const ready = () => {
+    try {
+      google.accounts.id.initialize({ client_id: cfg.googleClientId, ux_mode: 'popup', auto_select: false, hd: cfg.allowedDomain || undefined, callback: r => signInGoogle(r && r.credential, cfg, err) });
+      google.accounts.id.renderButton($('#gBtn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', width: 320 });
+    } catch (e) { err('Google sign-in could not start. Check the client ID and that this address is an authorised JavaScript origin.'); }
+  };
+  if (window.google && google.accounts && google.accounts.id) return ready();
+  const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = ready;
+  sc.onerror = () => err('Could not reach Google. Check the internet connection.'); document.head.appendChild(sc);
+}
+// Only invited, active people get in. Their role comes from Users & Roles, never from Google.
+function signInGoogle(credential, cfg, err) {
+  const p = A.decodeJwt(credential);
+  if (!p || !p.email) return err('Google did not return an account. Try again.');
+  if (p.aud !== cfg.googleClientId || (p.exp && p.exp * 1000 < Date.now())) return err('That sign-in could not be checked. Try again.');
+  if (p.email_verified === false) return err('That Google account has no verified email address.');
+  const email = p.email.toLowerCase();
+  if (cfg.allowedDomain && !email.endsWith('@' + cfg.allowedDomain)) return err(`Only @${cfg.allowedDomain} accounts can sign in.`);
+  const u = S.users.find(x => x.email.toLowerCase() === email);
+  if (!u) return err(`${email} hasn't been invited to GBM LIVE. Ask a Super Admin to add you under Users & Roles.`);
+  if (u.active === false) return err('Your GBM LIVE access has been deactivated. Contact a Super Admin.');
+  if (p.name && u.invited) u.name = p.name; if (p.picture) u.picture = p.picture; u.invited = false;
+  enter(u, 'google');
+}
+window.__gbmTestGoogle = (cred) => signInGoogle(cred, A.authConfig(S.settings), t => { $('#gErr').textContent = t; });
 function hideLogin() { const el = $('#login'); if (el) el.style.display = 'none'; document.body.classList.remove('locked'); }
 function renderMe() {
   const u = me(); if (!u) return;
   $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(A.ROLES[u.role].name)}</small></span></button>`;
   $('#meBtn').onclick = () => modal(`<h2>${esc(u.name)}</h2><p class="muted">${esc(u.email)}</p><p><span class="chip ok">${esc(A.ROLES[u.role].name)}</span></p><p>${esc(A.ROLES[u.role].desc)}</p>${permList(u)}
-    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close>Close</button><button class="btn ghost" id="meTour">Show welcome again</button><button class="btn" id="meOut">Sign out</button></div>`) || ($('#meOut').onclick = () => { commit('edit', 'Signed out'); A.signOut(); closeModal(); render(); }, $('#meTour').onclick = () => { closeModal(); tour(true); });
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close>Close</button><button class="btn ghost" id="meTour">Show welcome again</button><button class="btn" id="meOut">Sign out</button></div>`) || ($('#meOut').onclick = () => { commit('edit', 'Signed out'); A.signOut(); try { google.accounts.id.disableAutoSelect(); } catch (e) {} closeModal(); render(); }, $('#meTour').onclick = () => { closeModal(); tour(true); });
 }
 const PERM_LABEL = { 'content.edit': 'Create and edit announcements, playlists, ticker and media', 'content.approve': 'Approve, reject and verify announcements', 'content.delete': 'Delete and restore announcements', 'broadcast.breaking': 'Send breaking news and emergency alerts', 'screens.manage': 'Pair and configure TVs', 'settings.manage': 'Change brand and playback settings', 'users.manage': 'Invite people and change roles' };
 const permList = u => `<ul class="perms">${Object.keys(PERM_LABEL).map(p => `<li class="${A.can(u, p) ? 'y' : 'n'}">${A.can(u, p) ? '✓' : '✕'} ${PERM_LABEL[p]}</li>`).join('')}</ul>`;
@@ -692,8 +724,8 @@ function onboarding() {
         <label>Location<input type="text" id="obSL" value="${esc(o.screenLoc)}"></label>
         <label>Broadcast look<select id="obC">${['network', 'studio', 'minimal'].map(c => `<option value="${c}" ${o.concept === c ? 'selected' : ''}>${c[0].toUpperCase() + c.slice(1)}</option>`).join('')}</select></label>
         <label>Playlist<select id="obP">${S.playlists.map(p => `<option value="${esc(p.id)}" ${o.playlist === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`,
-      () => `<h2>Invite your team</h2><p class="muted">Add the people who will run the channel. In production they sign in with their GBM Microsoft account; no passwords are created or sent.</p>
-        <div class="row"><input type="text" id="obIN" placeholder="Full name"><input id="obIE" placeholder="name@gbmqatar.com" type="email"><select id="obIR">${Object.entries(A.ROLES).filter(([k]) => k !== 'SUPER_ADMIN').map(([k, r]) => `<option value="${k}">${r.name}</option>`).join('')}</select><button class="btn ghost" id="obIA">Add</button></div>
+      () => `<h2>Invite your team</h2><p class="muted">Add the people who will run the channel. They sign in with Google using the email you enter here; no passwords are created or sent.</p>
+        <div class="row"><input type="text" id="obIN" placeholder="Full name"><input id="obIE" placeholder="name@company.com" type="email"><select id="obIR">${Object.entries(A.ROLES).filter(([k]) => k !== 'SUPER_ADMIN').map(([k, r]) => `<option value="${k}">${r.name}</option>`).join('')}</select><button class="btn ghost" id="obIA">Add</button></div>
         <p class="small" id="obIErr" style="color:var(--red)"></p>
         <ul class="perms">${o.invites.map(i => `<li class="y">${esc(i.name)} · ${esc(i.email)} · ${esc(A.ROLES[i.role].name)}</li>`).join('') || '<li class="n">Nobody added yet. You can skip this and invite people later.</li>'}</ul>`,
       () => `<h2>You're ready</h2><p>${esc(o.name)} is set up. Point your first TV at this link:</p>
@@ -729,8 +761,8 @@ V.users = {
   html() {
     const u = me(), supers = S.users.filter(x => x.role === 'SUPER_ADMIN' && x.active !== false).length;
     return `<div class="card" style="margin-bottom:16px"><h2>Invite someone</h2>
-      <p class="muted small">People sign in with their GBM Microsoft 365 account once SSO is connected. No passwords are created or sent from GBM LIVE.</p>
-      <div class="row"><input type="text" id="uiN" placeholder="Full name"><input id="uiE" type="email" placeholder="name@gbmqatar.com"><select id="uiR">${Object.entries(A.ROLES).map(([k, r]) => `<option value="${k}" ${k === 'EDITOR' ? 'selected' : ''}>${r.name}</option>`).join('')}</select><button class="btn" id="uiAdd">Invite</button></div>
+      <p class="muted small">People sign in with Google using the email you enter here. Their role decides what they can do. No passwords are created or sent from GBM LIVE.</p>
+      <div class="row"><input type="text" id="uiN" placeholder="Full name"><input id="uiE" type="email" placeholder="name@company.com"><select id="uiR">${Object.entries(A.ROLES).map(([k, r]) => `<option value="${k}" ${k === 'EDITOR' ? 'selected' : ''}>${r.name}</option>`).join('')}</select><button class="btn" id="uiAdd">Invite</button></div>
       <p class="small" id="uiErr" style="color:var(--red)"></p></div>
       <div class="card scroll"><table class="stack"><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in (Doha)</th><th></th></tr></thead><tbody>
       ${S.users.map(x => { const self = x.id === u.id, lastSuper = x.role === 'SUPER_ADMIN' && supers <= 1 && x.active !== false;
@@ -740,6 +772,11 @@ V.users = {
         <td class="small">${fmtDT(x.lastSignIn)}</td>
         <td>${self ? '<span class="small muted">You</span>' : `<button class="btn ghost sm" data-toggle="${esc(x.id)}" ${lastSuper ? 'disabled title="At least one Super Admin is required"' : ''}>${x.active === false ? 'Reactivate' : 'Deactivate'}</button>`}</td></tr>`; }).join('')}
       </tbody></table></div>
+      <div class="card" style="margin-top:16px"><h2>Sign-in settings</h2>
+      <p class="muted small">GBM LIVE signs people in with Google. Create an OAuth client ID (type: Web application) in Google Cloud Console, add this site's address as an authorised JavaScript origin, and paste the client ID here. Microsoft sign-in can replace Google later.</p>
+      <div class="row"><input type="text" id="gCid" placeholder="1234567890-abc123.apps.googleusercontent.com" value="${esc((S.settings.auth || {}).googleClientId || '')}"><input type="text" id="gDom" placeholder="Allowed email domain (optional)" value="${esc((S.settings.auth || {}).allowedDomain || '')}"><button class="btn" id="gSave">Save</button></div>
+      <p class="small muted">This site's origin: <code>${esc(location.origin)}</code></p>
+      <p class="small" id="gSErr" style="color:var(--red)"></p></div>
       <div class="card" style="margin-top:16px"><h2>What each role can do</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${Object.entries(A.ROLES).map(([k, r]) => `<div><b>${r.name}</b><p class="small muted">${r.desc}</p>${permList({ role: k, active: true })}</div>`).join('')}</div></div>`;
   },
   after() {
@@ -750,6 +787,15 @@ V.users = {
       if (S.users.some(x => x.email === email)) return $('#uiErr').textContent = 'Someone with that email is already here.';
       S.users.push({ id: 'u_' + Math.random().toString(36).slice(2, 9), name, email, role, active: true, invited: true, lastSignIn: null, toured: false });
       commit('edit', `Invited ${name} as ${A.ROLES[role].name}`); render(); toast(`${name} invited`);
+    };
+    $('#gSave').onclick = () => {
+      const id = $('#gCid').value.trim(), dom = $('#gDom').value.trim().toLowerCase().replace(/^@/, '');
+      if (id && !A.validClientId(id)) return $('#gSErr').textContent = 'That does not look like a Google client ID. It ends in .apps.googleusercontent.com.';
+      if (dom && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dom)) return $('#gSErr').textContent = 'Enter a domain like gbmqatar.com, or leave it empty.';
+      const realSuper = S.users.some(x => x.active !== false && x.role === 'SUPER_ADMIN' && !x.demo);
+      S.settings.auth = { provider: 'google', googleClientId: id, allowedDomain: dom };
+      commit('edit', id ? 'Saved Google sign-in settings' : 'Turned off Google sign-in'); render();
+      toast(id ? (realSuper ? 'Saved. Google sign-in is on.' : 'Saved. Now invite yourself as Super Admin with your Google email.') : 'Google sign-in turned off');
     };
     $$('[data-role]').forEach(s => s.onchange = () => { const x = S.users.find(y => y.id === s.dataset.role); const from = x.role; x.role = s.value; commit('edit', `Changed ${x.name} from ${A.ROLES[from].name} to ${A.ROLES[x.role].name}`); render(); });
     $$('[data-toggle]').forEach(b => b.onclick = () => { const x = S.users.find(y => y.id === b.dataset.toggle); x.active = x.active === false; commit('edit', `${x.active ? 'Reactivated' : 'Deactivated'} ${x.name}`); render(); });
