@@ -79,6 +79,13 @@
     const g = ctx.createLinearGradient(0, 0, W * .25, H); g.addColorStop(0, '#2B3B93'); g.addColorStop(.55, '#237C76'); g.addColorStop(1, '#4FBF55');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
+  // Deep navy version for idents and the closing slide, so the green GBM logo stands out.
+  function brandDarkBg(ctx) {
+    const g = ctx.createLinearGradient(0, 0, W * .3, H); g.addColorStop(0, '#0B1A4A'); g.addColorStop(.6, '#132A6E'); g.addColorStop(1, '#0A1640');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const r = ctx.createRadialGradient(W * .5, H * .45, 0, W * .5, H * .45, W * .45); r.addColorStop(0, 'rgba(43,59,147,.55)'); r.addColorStop(1, 'rgba(43,59,147,0)');
+    ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
+  }
   function rings(ctx, t, cx, cy, col, alpha) {
     for (let i = 0; i < 5; i++) {
       const R = 160 + i * 95, rot = t * (i % 2 ? -.6 : .45) * (1 + i * .1);
@@ -151,6 +158,9 @@
       streak(ctx, t, H * .36, 'rgba(109,189,79,A)', .9); streak(ctx, t + .7, H * .64, 'rgba(63,193,224,A)', .7);
       ctx.restore();
     },
+    branddark(ctx, t, T) {
+      brandDarkBg(ctx); ctx.save(); ctx.globalAlpha = .55; dotwave(ctx, t, ease(t / 1.2)); ctx.restore();
+    },
     brand(ctx, t, T) {
       brandBg(ctx); dotwave(ctx, t, ease(t / 1.2));
       const v = ctx.createLinearGradient(0, 0, 0, H); v.addColorStop(0, 'rgba(10,20,60,.25)'); v.addColorStop(.6, 'rgba(10,20,60,0)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
@@ -203,6 +213,26 @@
       ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
       curves(ctx, t, 1);
     },
+    // Birthday: deep blue with slowly rising balloons and drifting confetti. Gentle motion, no flashing.
+    birthday(ctx, t, T, o) {
+      bg(ctx, '#1E2F7A', '#070F2E', W * .5, H * .4);
+      const soft = o && o.scene ? .3 : 1; // behind text, balloons stay faint so the wishes stay readable
+      const cols = ['#6DBD4F', '#3FC1E0', '#F2C14E', '#E86F8A', '#8FA3FF'];
+      for (let i = 0; i < 14; i++) {
+        const sx = ((i * 137) % 100) / 100, sp = 38 + (i % 5) * 9, r = 34 + (i % 4) * 10;
+        const x = W * (.04 + sx * .92) + Math.sin(t * .8 + i) * 22, y = H + 140 - ((t * sp + i * 160) % (H + 320));
+        ctx.globalAlpha = .82 * soft * ease(t / 1.2);
+        ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y + r * 1.2); ctx.quadraticCurveTo(x + 12, y + r * 2.2, x - 4, y + r * 3.4); ctx.stroke();
+        const g = ctx.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r * 1.15); g.addColorStop(0, '#ffffff'); g.addColorStop(.25, cols[i % 5]); g.addColorStop(1, cols[i % 5]);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.2, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      for (let i = 0; i < 70; i++) {
+        const x = (i * 97 % W) + Math.sin(t + i) * 30, y = ((t * (40 + i % 7 * 8) + i * 53) % (H + 40)) - 20;
+        ctx.globalAlpha = .55 * soft * ease(t / 1.5); ctx.fillStyle = cols[i % 5];
+        ctx.save(); ctx.translate(x, y); ctx.rotate(t * (i % 2 ? 1 : -1) + i); ctx.fillRect(-6, -3, 12, 6); ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    },
     ident(ctx, t, T) { TEMPLATES.network(ctx, t, T, {}); }
   };
 
@@ -216,7 +246,10 @@
     const ar = d.lang === 'ar'; const title = (ar && d.titleAr) || d.title || ''; const cat = (ar && d.categoryAr) || d.category || '';
     const sub = (ar && d.subtitleAr) || d.subtitle || '';
     const dir = ar ? 'rtl' : 'ltr';
+    // An editor's own teaser title or text replaces the template's wording.
+    if (d.teaserTitle || d.teaserText) return `<div class="gx gx-custom" dir="${dir}">${logoHTML()}<div class="gx-kicker">${esc(d.teaserTitle || '')}</div><div class="gx-title">${esc(d.teaserText || '')}</div></div>`;
     switch (tpl) {
+      case 'birthday': return `<div class="gx gx-joiner gx-bday" dir="${dir}"><div class="gx-portrait">${d.photo ? `<img src="${d.photo}">` : `<span>${esc(d.initials || '')}</span>`}</div><div class="gx-jtext"><div class="gx-kicker">${ar ? 'عيد ميلاد سعيد' : 'HAPPY BIRTHDAY'}</div><div class="gx-name">${esc(d.personName || title)}</div><div class="gx-role">${esc(d.dobText || '')}</div></div>${logoHTML()}</div>`;
       case 'breaking': return `<div class="gx gx-breaking" dir="${dir}"><div class="gx-bn1">${ar ? 'خبر' : 'BREAKING'}</div><div class="gx-bn2">${ar ? 'عاجل' : 'NEWS'}</div><div class="gx-bnline"></div><div class="gx-sub">${esc(title)}</div></div>`;
       case 'joiner': return `<div class="gx gx-joiner" dir="${dir}"><div class="gx-portrait">${d.photo ? `<img src="${d.photo}">` : `<span>${esc(d.initials || '')}</span>`}</div><div class="gx-jtext"><div class="gx-kicker">${ar ? 'مرحباً بك في عائلة جي بي إم' : 'WELCOME TO THE GBM FAMILY'}</div><div class="gx-name">${esc(d.personName || title)}</div><div class="gx-role">${esc(d.personTitle || '')}</div><div class="gx-dept">${esc(d.personDept || '')}</div></div>${logoHTML()}</div>`;
       case 'national': return `<div class="gx gx-national"><div class="gx-ar">اليوم الوطني لدولة قطر</div><div class="gx-en">${esc(d.title || 'Qatar National Day')}</div><div class="gx-date">18 · 12</div></div>`;
@@ -234,6 +267,11 @@
     const T = Math.max(1, +seconds || 4);
     const wrap = document.createElement('div'); wrap.className = 'gx-wrap gx-t-' + tpl;
     wrap.style.setProperty('--gx-dur', T + 's');
+    if (data && data.bgURL) { // editor-supplied teaser background; the motion graphic plays softly over it
+      const m = document.createElement(data.bgKind === 'video' ? 'video' : 'img'); m.className = 'gx-bgmedia'; m.src = data.bgURL;
+      if (data.bgKind === 'video') { m.muted = true; m.loop = true; m.autoplay = true; m.playsInline = true; m.play && m.play().catch(() => {}); }
+      wrap.appendChild(m); wrap.classList.add('gx-hasbg');
+    }
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; wrap.appendChild(cv);
     const ov = document.createElement('div'); ov.className = 'gx-ov'; ov.innerHTML = overlayHTML(tpl, data || {}); wrap.appendChild(ov);
     el.appendChild(wrap);

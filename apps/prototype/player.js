@@ -4,7 +4,7 @@
   const $ = s => document.querySelector(s);
   const esc = GBMIntro.esc;
   const P = new URLSearchParams(location.search + '&' + location.hash.slice(1));
-  const SCREEN = P.get('screen') || 'reception';
+  const SCREEN = (GBM.remote.on && GBM.remote.kind === 'tv' && GBM.remote.tv) ? GBM.remote.tv.id : (P.get('screen') || 'reception');
   const PREVIEW = P.get('preview');           // play a single announcement in a loop
   const FORCE_CONCEPT = P.get('concept');
   const EMBED = P.has('embed');
@@ -60,8 +60,12 @@
   function qrSVG(url) { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { return ''; } }
 
   /* ---------- content rendering ---------- */
+  function S_media(m) { return typeof m === 'object' ? m : ((state.media || []).find(x => x.id === m) || { id: m, kind: 'image' }); }
+  function dobText(md) { const [m, d] = String(md).split('-').map(Number); if (!m || !d) return ''; return new Intl.DateTimeFormat(lang() === 'ar' ? 'ar-QA' : 'en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, m - 1, d))); }
   function sceneFor(a) {
     const c = a.category; const light = concept() === 'minimal' && a.layout !== 'fullscreen';
+    if (a.type === 'ident') return 'branddark';
+    if (c === 'birthday') return 'birthday';
     if (c === 'nationalday') return 'national'; if (c === 'eid' || c === 'ramadan') return 'seasonal'; if (c === 'breaking') return 'breaking';
     if (light) return 'minimal';
     if (c === 'technology' || c === 'partner' || c === 'cyber') return 'tech'; if (c === 'management') return 'executive';
@@ -77,6 +81,10 @@
     const cat = GBM.CATEGORIES[a.category] || GBM.CATEGORIES.corporate; const L = lang(); const dir = L === 'ar' ? 'rtl' : 'ltr';
     const arLine = (L === 'bi' || L === 'en') && a.titleAr && L !== 'ar' ? `<div class="ar">${esc(a.titleAr)}</div>` : '';
     if (a.type === 'ident') return `<div class="comp center ident in"><span class="gx-logo"><b>GBM</b><i></i></span><div class="tag">${esc(T(a, 'subtitle'))}</div></div>`;
+    if (a.type === 'birthday' && a.person) {
+      return `<div class="comp joiner bday in" dir="${dir}"><div class="portrait" data-photo="1"><span>${esc(a.person.initials || '')}</span></div>
+        <div class="who"><div class="kick">${L === 'ar' ? 'عيد ميلاد سعيد' : 'Happy Birthday'}</div><h2>${esc(a.person.name)}</h2><h3>${esc([a.person.title, a.person.dept].filter(Boolean).join(' · '))}</h3>${a.person.dob ? `<div class="bday-date">${esc(dobText(a.person.dob))}</div>` : ''}<div class="msg">${esc(a.description || '')}</div><div class="bday-from">${L === 'ar' ? 'من جميع زملائك في جي بي إم' : 'From all of us at GBM Qatar'}</div></div></div>`;
+    }
     if (a.type === 'joiner' && a.person) {
       return `<div class="comp joiner in" dir="${dir}"><div class="portrait" data-photo="${esc(a.person.photo || '')}"><span>${esc(a.person.initials || a.person.name.split(' ').map(w => w[0]).join('').slice(0, 2))}</span></div>
         <div class="who"><div class="kick">${L === 'ar' ? 'مرحباً بك في عائلة جي بي إم' : 'Welcome to the GBM family'}</div><h2>${esc(a.person.name)}</h2><h3>${esc(a.person.title)} · ${esc(a.person.dept)}</h3><div class="msg">${esc(a.description || '')}</div></div></div>`;
@@ -199,7 +207,9 @@
   async function introLoop(tpl) {
     $('#boot').classList.add('gone'); $('#top').style.display = 'none'; $('#ticker').style.display = 'none'; $('#demo').style.display = 'none';
     const sample = { national: { title: 'Happy Qatar National Day' }, seasonal: { title: 'Ramadan Kareem', titleAr: 'رمضان كريم' }, joiner: { personName: 'Layla Haddad', personTitle: 'Senior Cloud Architect', personDept: 'Cloud Solutions', initials: 'LH' }, executive: { personName: 'Demo Executive', personTitle: 'General Manager (sample)' }, breaking: { title: 'Fire drill at 11:00 today' }, tech: { title: 'Inside the AI-ready data centre', category: 'Technology News' } }[tpl] || { category: 'Corporate Announcement' };
-    for (;;) { const it = GBMIntro.play($('#stage'), tpl, Object.assign({ lang: lang() }, sample), GBM.INTRO_DEFAULT_SEC[tpl] || 4); await it.promise; await new Promise(r => setTimeout(r, 600)); }
+    for (;;) {
+      const tdef = ((GBM.load().settings || {}).motion || {})[tpl] || {}; const bgURL = tdef.bg ? await GBM.mediaURL(tdef.bg) : null;
+      const it = GBMIntro.play($('#stage'), tpl, Object.assign({ lang: lang() }, tpl === 'birthday' ? { personName: 'Sara Ahmed (demo)', initials: 'SA', dobText: '17 December' } : sample, { teaserTitle: tdef.title, teaserText: tdef.text, bgURL, bgKind: tdef.bg && tdef.bg.kind }), tdef.duration || GBM.INTRO_DEFAULT_SEC[tpl] || 4); await it.promise; await new Promise(r => setTimeout(r, 600)); }
   }
 
   /* ---------- main loop ---------- */
@@ -228,7 +238,9 @@
         if (wantIntro) {
           window._lastIntro = Date.now();
           const ph = a.person && a.person.photoId ? await GBM.mediaURL(a.person.photoId) : null;
-          curIntro = GBMIntro.play($('#stage'), a.intro.template, { title: a.title, titleAr: a.titleAr, subtitle: a.subtitle, category: cat.name, categoryAr: cat.ar, lang: lang(), personName: a.person && a.person.name, personTitle: a.person && a.person.title, personDept: a.person && a.person.dept, initials: a.person && a.person.initials, photo: ph, accent: cat.accent }, a.intro.duration);
+          const tdef = ((state.settings || {}).motion || {})[a.intro.template] || {};
+          const bgm = a.intro.bg ? S_media(a.intro.bg) : tdef.bg || null; const bgURL = bgm ? await GBM.mediaURL(bgm) : null;
+          curIntro = GBMIntro.play($('#stage'), a.intro.template, { teaserTitle: a.intro.title || tdef.title, teaserText: a.intro.text || tdef.text, bgURL, bgKind: bgm && bgm.kind, dobText: a.person && a.person.dob ? dobText(a.person.dob) : '', title: a.title, titleAr: a.titleAr, subtitle: a.subtitle, category: cat.name, categoryAr: cat.ar, lang: lang(), personName: a.person && a.person.name, personTitle: a.person && a.person.title, personDept: a.person && a.person.dept, initials: a.person && a.person.initials, photo: ph, accent: cat.accent }, a.intro.duration);
           const r = await Promise.race([curIntro.promise.then(() => 'done'), interrupt.then(() => 'int')]);
           if (r === 'int') { curIntro.stop(); curIntro = null; status = 'interrupted'; logPlay(a, start, status); continue; }
           curIntro = null;

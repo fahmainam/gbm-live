@@ -1,0 +1,566 @@
+/* GBM LIVE server (Cloudflare Worker + one Durable Object).
+ *
+ * The Worker serves the dashboard and TV player from apps/prototype and sends every /api/* request to a
+ * single Durable Object ("Hub") that keeps the shared state: user accounts, the working copy of the
+ * channel, what has been published to TVs, signed-in TVs and uploaded media.
+ *
+ * Security notes
+ * - No passwords live in the code. The first Super Admin is created with ADMIN_SETUP_CODE, a secret the
+ *   owner adds in Cloudflare (Settings → Variables and Secrets). Later accounts are created by admins
+ *   with a one-time temporary password that must be changed at first sign-in.
+ * - Passwords are stored as salted PBKDF2-SHA256 hashes. Sessions are random tokens kept as SHA-256
+ *   hashes, sent in HttpOnly cookies. Repeated wrong passwords lock the account for 15 minutes.
+ * - The server checks every change against the signed-in person's role, not only the browser.
+ */
+import { DurableObject } from 'cloudflare:workers';
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      const hub = env.HUB.get(env.HUB.idFromName('gbm-live'));
+      return hub.fetch(request);
+    }
+    return env.ASSETS.fetch(request);
+  }
+};
+
+/* ---------------- roles ---------------- */
+export const ROLE_NAMES = { SUPER_ADMIN: 'Super Admin', BROADCAST_ADMIN: 'Broadcast Admin', HR_ADMIN: 'HR Admin', VIEWER: 'Viewer' };
+export const DEFAULT_ROLE_PERMS = {
+  SUPER_ADMIN: ['content.edit', 'content.hr', 'content.approve', 'content.delete', 'broadcast.breaking', 'screens.manage', 'settings.manage', 'users.manage', 'publish.timeline', 'publish.all'],
+  BROADCAST_ADMIN: ['content.edit', 'content.hr', 'content.approve', 'content.delete', 'broadcast.breaking', 'screens.manage', 'publish.timeline'],
+  HR_ADMIN: ['content.hr'],
+  VIEWER: []
+};
+export const HR_CATEGORIES = ['joiner', 'birthday'];
+const ALL_PERMS = [...new Set(Object.values(DEFAULT_ROLE_PERMS).flat())];
+// Super Admins always keep these, so nobody can lock the organisation out.
+const SUPER_LOCKED = ['users.manage', 'settings.manage', 'publish.all'];
+
+export function permsFor(role, settings) {
+  const custom = settings && settings.rolePerms && settings.rolePerms[role];
+  let list = Array.isArray(custom) ? custom.filter(p => ALL_PERMS.includes(p)) : (DEFAULT_ROLE_PERMS[role] || []);
+  if (role === 'SUPER_ADMIN') list = [...new Set([...list, ...SUPER_LOCKED])];
+  return list;
+}
+
+/* ---------------- helpers ---------------- */
+const enc = new TextEncoder();
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const randHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+const sha256 = async s => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+async function pbkdf2(password, saltHex) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256));
+}
+function safeEqual(a, b) {
+  a = String(a); b = String(b); let d = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+}
+// Readable one-time passwords: no look-alike characters.
+function tempPassword() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const r = crypto.getRandomValues(new Uint8Array(12)); let s = '';
+  for (let i = 0; i < 12; i++) { s += A[r[i] % A.length]; if (i === 3 || i === 7) s += '-'; }
+  return s;
+}
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+const fail = (status, error) => json({ error }, status);
+const normUser = u => String(u || '').trim().toLowerCase();
+const validUsername = u => /^[a-z0-9._-]{3,40}$/.test(u);
+const passwordProblem = p => {
+  p = String(p || '');
+  if (p.length < 10) return 'Use at least 10 characters.';
+  if (!/[a-z]/i.test(p) || !/[0-9]/.test(p)) return 'Use letters and at least one number.';
+  return null;
+};
+function cookie(name, value, maxAge) {
+  return `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+function readCookie(req, name) {
+  const m = (req.headers.get('cookie') || '').match(new RegExp('(?:^|;\\s*)' + name + '=([a-f0-9]{64})'));
+  return m ? m[1] : null;
+}
+const DASH_COOKIE = 'gbm_dash', TV_COOKIE = 'gbm_tv';
+const DASH_TTL = 12 * 3600, TV_TTL = 180 * 24 * 3600;
+const CHUNK = 1024 * 1024, MAX_MEDIA = 60 * 1024 * 1024;
+const MEDIA_TYPES = /^(image\/(png|jpeg|webp|svg\+xml)|video\/(mp4|webm|quicktime))$/;
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/* ---------------- the hub ---------------- */
+export class Hub extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env); this.env = env; this.live = {};
+    // Keep-alive pings are answered without waking the Durable Object, which keeps it inside the free plan.
+    try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}')); } catch (e) {}
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url); const path = url.pathname.replace(/^\/api/, ''); const m = req.method;
+    try {
+      if (path === '/health') return json({ ok: true, server: true });
+      if (path === '/ws') return this.ws(req, url);
+      if (path === '/setup' && m === 'GET') return json({ needsSetup: !(await this.ctx.storage.get('users') || []).length, codeConfigured: !!this.env.ADMIN_SETUP_CODE });
+      if (path === '/setup' && m === 'POST') return this.setup(req);
+      if (path === '/login' && m === 'POST') return this.login(req);
+      if (path === '/logout' && m === 'POST') return this.logout(req, url);
+      if (path.startsWith('/media/') && m === 'GET') return this.mediaGet(req, path.slice(7));
+
+      const kind = url.searchParams.get('as') === 'tv' || req.headers.get('x-gbm-client') === 'tv' ? 'tv' : 'dash';
+      const ses = await this.session(req, kind);
+      if (!ses) return fail(401, 'Please sign in.');
+      const { user, sess, tokenHash } = ses;
+
+      if (path === '/me' && m === 'GET') return json({ user: this.pub(user), perms: permsFor(user.role, (await this.getState()).data.settings), kind: sess.kind, device: sess.deviceId || null, roles: ROLE_NAMES });
+      if (path === '/password' && m === 'POST') return this.changePassword(req, user, tokenHash);
+      if (user.mustChange) return fail(403, 'Change your temporary password first.');
+
+      if (sess.kind === 'tv') {
+        if (path === '/tv/feed' && m === 'GET') return this.tvFeed(user, sess);
+        if (path === '/tv/timeline' && m === 'POST') return this.tvChooseTimeline(req, user, sess, tokenHash);
+        if (path === '/media' && m === 'GET') return fail(405, 'Not allowed');
+        return fail(403, 'TVs can only read their broadcast.');
+      }
+      const st = await this.getState(); const perms = permsFor(user.role, st.data.settings); const can = p => perms.includes(p);
+
+      if (path === '/state' && m === 'GET') return json({ version: st.version, state: Object.assign({}, st.data, { screens: await this.tvList() }), published: await this.publishedSummary() });
+      if (path === '/preview/feed' && m === 'GET') { const id = url.searchParams.get('device'); const tvs = (await this.ctx.storage.get('tvs')) || {}; if (!tvs[id]) return fail(404, 'No such TV.'); const owner = (await this.users()).find(u => u.id === tvs[id].userId) || user; return this.tvFeed(owner, { deviceId: id }); }
+      if (path === '/state' && m === 'PUT') return this.putState(req, user, perms, st);
+      if (path === '/publish' && m === 'POST') return this.publish(req, user, perms, st);
+      if (path === '/media' && m === 'POST') { if (!can('content.edit') && !can('content.hr') && !can('settings.manage')) return fail(403, 'Your role cannot upload media.'); return this.mediaPut(req, user); }
+      if (path === '/users' && m === 'GET' && !can('users.manage')) return fail(403, 'Only Super Admins manage users.');
+      if (path === '/users' && m === 'GET') return json({ users: (await this.users()).map(u => this.pub(u)), roles: ROLE_NAMES, defaults: DEFAULT_ROLE_PERMS, hrCategories: HR_CATEGORIES });
+      if (path === '/users' && m === 'POST') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.createUser(req, user); }
+      const um = path.match(/^\/users\/([a-z0-9_]+)(\/reset)?$/);
+      if (um && m === 'PATCH') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.updateUser(req, user, um[1]); }
+      if (um && um[2] && m === 'POST') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.resetUser(user, um[1]); }
+      if (path === '/tvs' && m === 'GET') return json({ tvs: await this.tvList() });
+      const tm = path.match(/^\/tvs\/([a-z0-9-]+)(\/signout)?$/);
+      if (tm && tm[2] && m === 'POST') { if (!can('screens.manage')) return fail(403, 'Your role cannot manage TVs.'); return this.tvSignOut(user, tm[1]); }
+      if (tm && m === 'PATCH') { if (!can('screens.manage')) return fail(403, 'Your role cannot manage TVs.'); return this.tvUpdate(req, user, tm[1]); }
+      return fail(404, 'Not found');
+    } catch (e) {
+      console.error(e && e.stack || e);
+      return fail(500, 'Something went wrong on the server.');
+    }
+  }
+
+  /* ----- accounts ----- */
+  async users() { return (await this.ctx.storage.get('users')) || []; }
+  pub(u) { return { id: u.id, name: u.name, username: u.username, role: u.role, active: u.active !== false, timelines: u.timelines || [], createdAt: u.createdAt, lastSignIn: u.lastSignIn || null, mustChange: !!u.mustChange }; }
+  async audit(who, msg) {
+    const st = await this.getState(); const a = st.data.audit || [];
+    a.unshift({ at: new Date().toISOString(), who: who ? `${who.name} · ${ROLE_NAMES[who.role] || who.role}` : 'System', msg });
+    st.data.audit = a.slice(0, 500); st.version++; await this.ctx.storage.put('state', st); this.notify({ t: 'state', version: st.version });
+  }
+
+  async setup(req) {
+    const b = await req.json().catch(() => ({}));
+    if ((await this.users()).length) return fail(409, 'GBM LIVE is already set up. Sign in instead.');
+    if (!this.env.ADMIN_SETUP_CODE) return fail(503, 'The setup code has not been added in Cloudflare yet.');
+    if (!(await this.throttle('setup'))) return fail(429, 'Too many attempts. Wait 15 minutes.');
+    if (!safeEqual(String(b.code || '').trim(), String(this.env.ADMIN_SETUP_CODE).trim())) { await this.failed('setup'); return fail(403, 'That setup code is not correct.'); }
+    const username = normUser(b.username);
+    if (!validUsername(username)) return fail(400, 'Usernames use 3 to 40 letters, numbers, dots, dashes or underscores.');
+    const pp = passwordProblem(b.password); if (pp) return fail(400, pp);
+    if (!String(b.name || '').trim()) return fail(400, 'Enter your name.');
+    const user = { id: 'u_' + randHex(6), name: String(b.name).trim().slice(0, 80), username, role: 'SUPER_ADMIN', active: true, timelines: [], createdAt: new Date().toISOString() };
+    await this.setPassword(user, b.password);
+    await this.ctx.storage.put('users', [user]);
+    await this.audit(user, 'Set up GBM LIVE and created the first Super Admin account');
+    return this.startSession(user, 'dash');
+  }
+
+  async setPassword(user, password) {
+    const salt = randHex(16);
+    await this.ctx.storage.put('cred:' + user.username, { userId: user.id, salt, hash: await pbkdf2(password, salt) });
+  }
+
+  async throttle(key) { const f = await this.ctx.storage.get('fail:' + key); return !(f && f.n >= 5 && f.until > Date.now()); }
+  async failed(key) {
+    const f = (await this.ctx.storage.get('fail:' + key)) || { n: 0, until: 0 };
+    if (f.until < Date.now()) f.n = 0;
+    f.n++; f.until = Date.now() + 15 * 60e3; await this.ctx.storage.put('fail:' + key, f);
+  }
+
+  async login(req) {
+    const b = await req.json().catch(() => ({}));
+    const username = normUser(b.username); const kind = b.kind === 'tv' ? 'tv' : 'dash';
+    const generic = 'Username or password is not correct.';
+    if (!username || !b.password) return fail(400, 'Enter your username and password.');
+    if (!(await this.throttle(username))) return fail(429, 'Too many attempts. This account is locked for 15 minutes.');
+    const cred = await this.ctx.storage.get('cred:' + username);
+    if (!cred) { await pbkdf2(String(b.password), randHex(16)); await this.failed(username); return fail(401, generic); }
+    if (!safeEqual(await pbkdf2(String(b.password), cred.salt), cred.hash)) { await this.failed(username); return fail(401, generic); }
+    const users = await this.users(); const user = users.find(u => u.id === cred.userId);
+    if (!user || user.active === false) return fail(403, 'This account is deactivated. Contact a Super Admin.');
+    await this.ctx.storage.delete('fail:' + username);
+    user.lastSignIn = new Date().toISOString(); await this.ctx.storage.put('users', users);
+    if (kind === 'tv') {
+      const dev = b.device || {};
+      const deviceId = /^[a-z0-9-]{8,64}$/.test(dev.id || '') ? dev.id : 'tv-' + randHex(8);
+      const tvs = (await this.ctx.storage.get('tvs')) || {};
+      const timelines = user.timelines && user.timelines.length ? user.timelines : null;
+      const old = tvs[deviceId] || {};
+      tvs[deviceId] = { id: deviceId, name: String(dev.name || old.name || 'Office TV').slice(0, 60), location: String(dev.location || old.location || '').slice(0, 60), userId: user.id, userName: user.name,
+        timeline: (timelines && (timelines.includes(old.timeline) ? old.timeline : timelines[0])) || old.timeline || 'main', concept: old.concept || 'network', lang: old.lang || 'en', signedInAt: new Date().toISOString(), lastSeen: Date.now(), signedIn: true };
+      await this.ctx.storage.put('tvs', tvs);
+      await this.audit(user, `Signed in a TV: ${tvs[deviceId].name}${tvs[deviceId].location ? ' (' + tvs[deviceId].location + ')' : ''}`);
+      this.notify({ t: 'tvs' });
+      return this.startSession(user, 'tv', deviceId);
+    }
+    await this.audit(user, 'Signed in');
+    return this.startSession(user, 'dash');
+  }
+
+  async startSession(user, kind, deviceId) {
+    const token = randHex(32); const ttl = kind === 'tv' ? TV_TTL : DASH_TTL;
+    await this.ctx.storage.put('sess:' + await sha256(token), { userId: user.id, kind, deviceId: deviceId || null, exp: Date.now() + ttl * 1000 });
+    return json({ ok: true, user: this.pub(user), device: deviceId || null }, 200, { 'set-cookie': cookie(kind === 'tv' ? TV_COOKIE : DASH_COOKIE, token, ttl) });
+  }
+
+  async session(req, kind) {
+    const token = readCookie(req, kind === 'tv' ? TV_COOKIE : DASH_COOKIE); if (!token) return null;
+    const tokenHash = await sha256(token); const sess = await this.ctx.storage.get('sess:' + tokenHash);
+    if (!sess || sess.exp < Date.now() || sess.kind !== kind) return null;
+    const user = (await this.users()).find(u => u.id === sess.userId);
+    if (!user || user.active === false) return null;
+    if (kind === 'tv') { const tvs = (await this.ctx.storage.get('tvs')) || {}; if (!tvs[sess.deviceId] || !tvs[sess.deviceId].signedIn) return null; }
+    return { user, sess, tokenHash };
+  }
+
+  async logout(req, url) {
+    const kind = url.searchParams.get('as') === 'tv' ? 'tv' : 'dash';
+    const ses = await this.session(req, kind);
+    if (ses) {
+      await this.ctx.storage.delete('sess:' + ses.tokenHash);
+      if (kind === 'tv') { const tvs = (await this.ctx.storage.get('tvs')) || {}; if (tvs[ses.sess.deviceId]) { tvs[ses.sess.deviceId].signedIn = false; await this.ctx.storage.put('tvs', tvs); this.notify({ t: 'tvs' }); } }
+      await this.audit(ses.user, kind === 'tv' ? 'Signed out a TV' : 'Signed out');
+    }
+    return json({ ok: true }, 200, { 'set-cookie': cookie(kind === 'tv' ? TV_COOKIE : DASH_COOKIE, '', 0) });
+  }
+
+  async changePassword(req, user, tokenHash) {
+    const b = await req.json().catch(() => ({}));
+    const cred = await this.ctx.storage.get('cred:' + user.username);
+    if (!cred || !safeEqual(await pbkdf2(String(b.current || ''), cred.salt), cred.hash)) return fail(403, 'Your current password is not correct.');
+    const pp = passwordProblem(b.password); if (pp) return fail(400, pp);
+    if (b.password === b.current) return fail(400, 'Choose a password different from the current one.');
+    await this.setPassword(user, b.password);
+    const users = await this.users(); const u = users.find(x => x.id === user.id); u.mustChange = false; await this.ctx.storage.put('users', users);
+    // sign out every other session of this person
+    const all = await this.ctx.storage.list({ prefix: 'sess:' });
+    for (const [k, s] of all) if (s.userId === user.id && k !== 'sess:' + tokenHash) await this.ctx.storage.delete(k);
+    await this.audit(user, 'Changed their password');
+    return json({ ok: true });
+  }
+
+  async createUser(req, admin) {
+    const b = await req.json().catch(() => ({}));
+    const username = normUser(b.username); const users = await this.users();
+    if (!String(b.name || '').trim()) return fail(400, 'Enter a name.');
+    if (!validUsername(username)) return fail(400, 'Usernames use 3 to 40 letters, numbers, dots, dashes or underscores.');
+    if (users.some(u => u.username === username)) return fail(409, 'That username is taken.');
+    if (!ROLE_NAMES[b.role]) return fail(400, 'Choose a role.');
+    const user = { id: 'u_' + randHex(6), name: String(b.name).trim().slice(0, 80), username, role: b.role, active: true, timelines: Array.isArray(b.timelines) ? b.timelines.slice(0, 20).map(String) : [], createdAt: new Date().toISOString(), mustChange: true };
+    const password = tempPassword(); await this.setPassword(user, password);
+    users.push(user); await this.ctx.storage.put('users', users);
+    await this.audit(admin, `Created ${ROLE_NAMES[user.role]} account “${user.username}” for ${user.name}`);
+    return json({ user: this.pub(user), tempPassword: password });
+  }
+
+  async updateUser(req, admin, id) {
+    const b = await req.json().catch(() => ({})); const users = await this.users(); const u = users.find(x => x.id === id);
+    if (!u) return fail(404, 'No such user.');
+    const supers = users.filter(x => x.role === 'SUPER_ADMIN' && x.active !== false);
+    const changes = [];
+    if (b.role !== undefined && b.role !== u.role) {
+      if (!ROLE_NAMES[b.role]) return fail(400, 'Unknown role.');
+      if (u.id === admin.id) return fail(400, 'You cannot change your own role.');
+      if (u.role === 'SUPER_ADMIN' && supers.length <= 1) return fail(400, 'At least one Super Admin is required.');
+      changes.push(`role ${ROLE_NAMES[u.role]} → ${ROLE_NAMES[b.role]}`); u.role = b.role;
+    }
+    if (b.active !== undefined && !!b.active !== (u.active !== false)) {
+      if (u.id === admin.id) return fail(400, 'You cannot deactivate yourself.');
+      if (!b.active && u.role === 'SUPER_ADMIN' && supers.length <= 1) return fail(400, 'At least one Super Admin is required.');
+      u.active = !!b.active; changes.push(u.active ? 'reactivated' : 'deactivated');
+      if (!u.active) await this.dropSessions(u.id);
+    }
+    if (Array.isArray(b.timelines)) { u.timelines = b.timelines.slice(0, 20).map(String); changes.push('timelines ' + (u.timelines.join(', ') || 'none')); }
+    if (b.name !== undefined && String(b.name).trim()) { u.name = String(b.name).trim().slice(0, 80); }
+    await this.ctx.storage.put('users', users);
+    if (changes.length) await this.audit(admin, `Updated ${u.name}: ${changes.join('; ')}`);
+    return json({ user: this.pub(u) });
+  }
+
+  async resetUser(admin, id) {
+    const users = await this.users(); const u = users.find(x => x.id === id); if (!u) return fail(404, 'No such user.');
+    const password = tempPassword(); await this.setPassword(u, password); u.mustChange = true;
+    await this.ctx.storage.put('users', users); await this.dropSessions(u.id, 'dash');
+    await this.ctx.storage.delete('fail:' + u.username);
+    await this.audit(admin, `Reset the password for ${u.name}`);
+    return json({ user: this.pub(u), tempPassword: password });
+  }
+
+  async dropSessions(userId, onlyKind) {
+    const all = await this.ctx.storage.list({ prefix: 'sess:' });
+    for (const [k, s] of all) if (s.userId === userId && (!onlyKind || s.kind === onlyKind)) await this.ctx.storage.delete(k);
+  }
+
+  /* ----- channel state ----- */
+  async getState() { return (await this.ctx.storage.get('state')) || { version: 0, data: {} }; }
+
+  async putState(req, user, perms, st) {
+    const b = await req.json().catch(() => null);
+    if (!b || typeof b.state !== 'object') return fail(400, 'Bad request.');
+    if (!['content.edit', 'content.hr', 'content.approve', 'content.delete', 'broadcast.breaking', 'screens.manage', 'settings.manage'].some(p => perms.includes(p))) return fail(403, 'Your role is read-only.');
+    if (st.version && b.baseVersion !== st.version) return json({ error: 'Someone else changed GBM LIVE at the same time. Your view has been refreshed.', version: st.version, state: st.data }, 409);
+    const next = Object.assign({}, b.state); delete next.users; delete next.audit; delete next.screens; // TVs are managed through /tvs
+    const prev = st.data || {};
+    const first = !(prev.announcements && prev.announcements.length); // the very first save seeds the channel
+    if (!first) {
+      const why = this.checkChange(prev, next, user, perms); if (why) return fail(403, why);
+    } else if (!perms.includes('settings.manage')) return fail(403, 'A Super Admin must open the dashboard first.');
+    next.audit = prev.audit || [];
+    if (Array.isArray(b.auditAdd)) for (const msg of b.auditAdd.slice(0, 5)) next.audit.unshift({ at: new Date().toISOString(), who: `${user.name} · ${ROLE_NAMES[user.role]}`, msg: String(msg).slice(0, 200) });
+    next.audit = next.audit.slice(0, 500);
+    const out = { version: (st.version || 0) + 1, data: next };
+    await this.ctx.storage.put('state', out);
+    if (first) await this.publishAll(out.data, user, 'Initial publish');
+    this.notify({ t: 'state', version: out.version });
+    // the breaking-news override goes to TVs at once; everything else waits for Publish
+    if (!same(prev.override, next.override)) this.notify({ t: 'feed' }, 'tv');
+    return json({ version: out.version, published: await this.publishedSummary(out.data) });
+  }
+
+  // Returns a reason when this person's role does not allow the change, or null.
+  checkChange(prev, next, user, perms) {
+    const can = p => perms.includes(p);
+    const writer = ['content.edit', 'content.hr', 'content.approve', 'content.delete', 'broadcast.breaking', 'screens.manage', 'settings.manage'].some(can);
+    if (!writer) return 'Your role is read-only.';
+    if (!same(prev.settings, next.settings)) {
+      const a = Object.assign({}, prev.settings), z = Object.assign({}, next.settings);
+      const motionOnly = same(Object.assign({}, a, { motion: 0 }), Object.assign({}, z, { motion: 0 }));
+      if (!(can('settings.manage') || (motionOnly && can('content.edit')))) return 'Your role cannot change settings.';
+      if (!same(a.rolePerms, z.rolePerms) && !can('users.manage')) return 'Only Super Admins change role permissions.';
+    }
+    if (!same(prev.override, next.override) && !can('broadcast.breaking')) return 'Your role cannot send breaking news.';
+    if (!same(prev.screens, next.screens) && !can('screens.manage') && !can('content.edit')) return 'Your role cannot change screens.';
+    if (!same(prev.ticker, next.ticker) && !can('content.edit')) return 'Your role cannot change the ticker.';
+    if (!same(prev.categories, next.categories) && !can('content.edit')) return 'Your role cannot change categories.';
+    // announcements
+    const pa = new Map((prev.announcements || []).map(a => [a.id, a])), na = new Map((next.announcements || []).map(a => [a.id, a]));
+    for (const id of new Set([...pa.keys(), ...na.keys()])) {
+      const o = pa.get(id), n = na.get(id); if (same(o, n)) continue;
+      if (can('content.edit')) {
+        if (o && n && o.status !== n.status && ['published', 'approved', 'rejected'].includes(n.status) && o.status === 'pending' && !can('content.approve')) return 'Your role cannot approve announcements.';
+        if ((n && n.deleted && !(o && o.deleted)) && !can('content.delete')) return 'Your role cannot delete announcements.';
+        continue;
+      }
+      if (can('content.approve') && o && n && same(Object.assign({}, o, { status: 0, verified: 0, approvedBy: 0 }), Object.assign({}, n, { status: 0, verified: 0, approvedBy: 0 }))) continue;
+      if (can('content.hr')) {
+        const cats = [o && o.category, n && n.category].filter(Boolean);
+        if (cats.every(c => HR_CATEGORIES.includes(c))) {
+          if (n && ['published', 'approved'].includes(n.status) && !(o && o.status === n.status) && !can('content.approve')) return 'HR announcements are sent for approval. Use Submit for approval.';
+          continue;
+        }
+        return 'Your role can only create New Joiner and Birthday announcements.';
+      }
+      return 'Your role cannot change announcements.';
+    }
+    // timelines
+    if (!same(prev.playlists, next.playlists) && !can('content.edit')) {
+      const pp = new Map((prev.playlists || []).map(p => [p.id, p])), np = new Map((next.playlists || []).map(p => [p.id, p]));
+      for (const id of new Set([...pp.keys(), ...np.keys()])) {
+        const o = pp.get(id), n = np.get(id); if (same(o, n)) continue;
+        if (!o || !n) return 'Your role cannot add or remove timelines.';
+        if ((user.timelines || []).length && !user.timelines.includes(id)) return `You are not assigned to the “${o.name}” timeline.`;
+        const changed = [...new Set([...o.items, ...n.items])].filter(x => o.items.filter(y => y === x).length !== n.items.filter(y => y === x).length);
+        const nextAnns = new Map((next.announcements || []).map(a => [a.id, a]));
+        const isHr = x => HR_CATEGORIES.includes((nextAnns.get(x) || pa.get(x) || {}).category);
+        if (!changed.every(isHr)) return 'You can only add or remove New Joiner and Birthday items on your timelines.';
+        if (!same(o.items.filter(x => !isHr(x)), n.items.filter(x => !isHr(x)))) return 'You can only move New Joiner and Birthday items.';
+        if (!same(Object.assign({}, o, { items: 0 }), Object.assign({}, n, { items: 0 }))) return 'Your role cannot rename or reconfigure timelines.';
+      }
+    }
+    for (const k of new Set([...Object.keys(prev), ...Object.keys(next)])) {
+      if (['settings', 'override', 'screens', 'ticker', 'categories', 'announcements', 'playlists', 'media', 'audit', 'users', 'overrideHistory', 'version'].includes(k)) continue;
+      if (!same(prev[k], next[k]) && !can('content.edit') && !can('settings.manage')) return 'Your role cannot make that change.';
+    }
+    return null;
+  }
+
+  /* ----- publishing: TVs play the published copy, not the working copy ----- */
+  hashOf(data, pl) { return sha256(JSON.stringify([pl.items, this.snapshot(data, pl.items)])); }
+  // For each timeline: when it was last published, by whom, and whether the working copy differs.
+  async publishedSummary(data) {
+    const p = (await this.ctx.storage.get('published')) || { timelines: {} };
+    data = data || (await this.getState()).data || {};
+    const timelines = {};
+    for (const pl of data.playlists || []) {
+      const pub = (p.timelines || {})[pl.id];
+      timelines[pl.id] = { at: pub ? pub.at : null, by: pub ? pub.by : null, dirty: !pub || pub.hash !== await this.hashOf(data, pl) };
+    }
+    return { at: p.at || null, by: p.by || null, timelines, globalDirty: !!p.at && (!same(p.ticker, data.ticker || []) || !same(p.settings, data.settings || {})) };
+  }
+  snapshot(data, ids) {
+    const byId = new Map((data.announcements || []).map(a => [a.id, a]));
+    const out = {}; for (const id of ids) if (byId.get(id)) out[id] = byId.get(id); return out;
+  }
+  async publishAll(data, user, label) {
+    const p = (await this.ctx.storage.get('published')) || { timelines: {}, anns: {} };
+    const at = new Date().toISOString(), by = user.name;
+    p.timelines = {}; p.anns = {};
+    for (const pl of data.playlists || []) {
+      p.timelines[pl.id] = { id: pl.id, name: pl.name, audience: pl.audience || '', items: pl.items.slice(), at, by, hash: await this.hashOf(data, pl) };
+      Object.assign(p.anns, this.snapshot(data, pl.items));
+    }
+    p.ticker = data.ticker || []; p.settings = data.settings || {}; p.at = at; p.by = by;
+    await this.ctx.storage.put('published', p);
+    return p;
+  }
+  async publish(req, user, perms, st) {
+    const b = await req.json().catch(() => ({}));
+    if (b.timeline) {
+      if (!perms.includes('publish.timeline') && !perms.includes('publish.all')) return fail(403, 'Your role cannot publish.');
+      const pl = (st.data.playlists || []).find(x => x.id === b.timeline); if (!pl) return fail(404, 'No such timeline.');
+      const p = (await this.ctx.storage.get('published')) || { timelines: {}, anns: {} };
+      const at = new Date().toISOString();
+      p.timelines[pl.id] = { id: pl.id, name: pl.name, audience: pl.audience || '', items: pl.items.slice(), at, by: user.name, hash: await this.hashOf(st.data, pl) };
+      p.anns = Object.assign(p.anns || {}, this.snapshot(st.data, pl.items));
+      // drop announcements no published timeline uses any more
+      const used = new Set(Object.values(p.timelines).flatMap(t => t.items)); for (const k of Object.keys(p.anns)) if (!used.has(k)) delete p.anns[k];
+      // the ticker and playback settings are shared by every timeline, so they go live too
+      p.settings = st.data.settings || {}; p.ticker = st.data.ticker || [];
+      await this.ctx.storage.put('published', p);
+      await this.audit(user, `Published the “${pl.name}” timeline to its TVs`);
+    } else {
+      if (!perms.includes('publish.all')) return fail(403, 'Only Super Admins publish everything at once.');
+      await this.publishAll(st.data, user);
+      await this.audit(user, 'Published all changes to every TV');
+    }
+    this.notify({ t: 'feed' }, 'tv'); this.notify({ t: 'published' }, 'dash');
+    return json({ ok: true, published: await this.publishedSummary() });
+  }
+
+  /* ----- TVs ----- */
+  async tvList() {
+    const tvs = (await this.ctx.storage.get('tvs')) || {};
+    const live = new Set(this.ctx.getWebSockets('tv').map(ws => (ws.deserializeAttachment() || {}).deviceId));
+    const users = await this.users();
+    return Object.values(tvs).filter(t => t.signedIn).map(t => {
+      const u = users.find(x => x.id === t.userId); const mem = this.live[t.id] || {};
+      return Object.assign({}, t, mem, { saved: undefined, allowed: u && u.timelines && u.timelines.length ? u.timelines : null, username: u ? u.username : '', connected: live.has(t.id), online: live.has(t.id) });
+    });
+  }
+  async tvFeed(user, sess) {
+    const tvs = (await this.ctx.storage.get('tvs')) || {}; const tv = tvs[sess.deviceId];
+    const p = (await this.ctx.storage.get('published')) || { timelines: {}, anns: {} };
+    const st = await this.getState();
+    const allowed = user.timelines && user.timelines.length ? user.timelines : Object.keys(p.timelines);
+    const tl = p.timelines[tv.timeline] && allowed.includes(tv.timeline) ? p.timelines[tv.timeline] : p.timelines[allowed.find(id => p.timelines[id])];
+    const items = tl ? tl.items : [];
+    return json({
+      server: true,
+      tv: { id: tv.id, name: tv.name, location: tv.location, user: user.name, timeline: tl ? tl.id : null, choices: allowed.filter(id => p.timelines[id]).map(id => ({ id, name: p.timelines[id].name })) },
+      state: {
+        announcements: items.map(id => p.anns[id]).filter(Boolean),
+        playlists: tl ? [{ id: tl.id, name: tl.name, items }] : [],
+        screens: [{ id: tv.id, name: tv.name, location: tv.location, playlist: tl ? tl.id : '', concept: tv.concept || 'network', lang: tv.lang || 'en' }],
+        settings: p.settings || {}, ticker: p.ticker || [], override: st.data.override || null, media: []
+      },
+      publishedAt: tl ? tl.at : null
+    });
+  }
+  async tvChooseTimeline(req, user, sess) {
+    const b = await req.json().catch(() => ({}));
+    const allowed = user.timelines && user.timelines.length ? user.timelines : ((await this.getState()).data.playlists || []).map(p => p.id);
+    if (!allowed.includes(b.timeline)) return fail(403, 'That timeline is not assigned to this account.');
+    const tvs = (await this.ctx.storage.get('tvs')) || {}; tvs[sess.deviceId].timeline = b.timeline; await this.ctx.storage.put('tvs', tvs);
+    this.notify({ t: 'tvs' }, 'dash'); return json({ ok: true });
+  }
+  async tvSignOut(admin, id) {
+    const tvs = (await this.ctx.storage.get('tvs')) || {}; if (!tvs[id]) return fail(404, 'No such TV.');
+    tvs[id].signedIn = false; await this.ctx.storage.put('tvs', tvs);
+    const all = await this.ctx.storage.list({ prefix: 'sess:' }); for (const [k, s] of all) if (s.deviceId === id) await this.ctx.storage.delete(k);
+    for (const ws of this.ctx.getWebSockets('tv')) if ((ws.deserializeAttachment() || {}).deviceId === id) { try { ws.send(JSON.stringify({ t: 'signedout' })); ws.close(4001, 'signed out'); } catch (e) {} }
+    await this.audit(admin, `Signed out the TV “${tvs[id].name}”`); this.notify({ t: 'tvs' }, 'dash');
+    return json({ ok: true });
+  }
+  async tvUpdate(req, admin, id) {
+    const b = await req.json().catch(() => ({})); const tvs = (await this.ctx.storage.get('tvs')) || {}; const t = tvs[id]; if (!t) return fail(404, 'No such TV.');
+    for (const k of ['name', 'location']) if (typeof b[k] === 'string' && b[k].trim()) t[k] = b[k].trim().slice(0, 60);
+    if (['network', 'studio', 'minimal'].includes(b.concept)) t.concept = b.concept;
+    if (['en', 'ar', 'bi'].includes(b.lang)) t.lang = b.lang;
+    if (typeof b.timeline === 'string') t.timeline = b.timeline;
+    await this.ctx.storage.put('tvs', tvs); this.notify({ t: 'tvs' }, 'dash');
+    for (const ws of this.ctx.getWebSockets('tv')) if ((ws.deserializeAttachment() || {}).deviceId === id) try { ws.send(JSON.stringify({ t: 'feed' })); } catch (e) {}
+    return json({ tv: t });
+  }
+
+  /* ----- live connections (hibernating WebSockets: cheap to keep open) ----- */
+  async ws(req, url) {
+    if (req.headers.get('upgrade') !== 'websocket') return fail(426, 'Expected a WebSocket.');
+    const kind = url.searchParams.get('as') === 'tv' ? 'tv' : 'dash';
+    const ses = await this.session(req, kind); if (!ses) return fail(401, 'Please sign in.');
+    const pair = new WebSocketPair(); const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server, [kind]);
+    server.serializeAttachment({ kind, userId: ses.user.id, deviceId: ses.sess.deviceId || null });
+    if (kind === 'tv') this.notify({ t: 'tvs' }, 'dash');
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async webSocketMessage(ws, msg) {
+    const a = ws.deserializeAttachment() || {}; let m; try { m = JSON.parse(msg); } catch (e) { return; }
+    if (a.kind === 'tv' && m.t === 'hb') {
+      const info = { lastSeen: Date.now(), now: String(m.now || '').slice(0, 120), ann: String(m.ann || '').slice(0, 60), res: String(m.res || '').slice(0, 20), app: String(m.app || '').slice(0, 40), ack: m.ack || null };
+      const prev = this.live[a.deviceId]; this.live[a.deviceId] = info;
+      // Write to storage at most every 5 minutes per TV; dashboards get every update straight away.
+      if (!prev || !prev.saved || info.lastSeen - prev.saved > 300e3) {
+        const tvs = (await this.ctx.storage.get('tvs')) || {}; const t = tvs[a.deviceId]; if (!t || !t.signedIn) { try { ws.close(4001, 'signed out'); } catch (e) {} return; }
+        Object.assign(t, info); await this.ctx.storage.put('tvs', tvs); info.saved = info.lastSeen;
+      } else info.saved = prev.saved;
+      this.notify({ t: 'hb', id: a.deviceId, now: info.now, ann: info.ann, ack: info.ack, at: info.lastSeen }, 'dash');
+    }
+    if (m.t === 'ping') ws.send('{"t":"pong"}');
+  }
+  async webSocketClose(ws) { const a = ws.deserializeAttachment() || {}; if (a.kind === 'tv') this.notify({ t: 'tvs' }, 'dash'); }
+  notify(msg, tag) {
+    const s = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets(tag)) { try { ws.send(s); } catch (e) {} }
+  }
+
+  /* ----- media, stored in 1 MB pieces ----- */
+  async mediaPut(req, user) {
+    const type = (req.headers.get('content-type') || '').split(';')[0].trim();
+    if (!MEDIA_TYPES.test(type)) return fail(415, 'Use PNG, JPG, WebP, SVG, MP4, WebM or MOV files.');
+    const len = +req.headers.get('content-length') || 0; if (len > MAX_MEDIA) return fail(413, 'Files can be up to 60 MB.');
+    const buf = new Uint8Array(await req.arrayBuffer()); if (!buf.length || buf.length > MAX_MEDIA) return fail(413, 'Files can be up to 60 MB.');
+    if (type === 'image/svg+xml' && /<script|on\w+\s*=|javascript:/i.test(new TextDecoder().decode(buf))) return fail(415, 'That SVG contains scripts and was rejected.');
+    const id = 'md_' + randHex(8); const n = Math.ceil(buf.length / CHUNK);
+    for (let i = 0; i < n; i++) await this.ctx.storage.put(`mchunk:${id}:${i}`, buf.slice(i * CHUNK, (i + 1) * CHUNK));
+    const name = decodeURIComponent(req.headers.get('x-file-name') || 'upload').slice(0, 120);
+    await this.ctx.storage.put('mmeta:' + id, { id, name, type, size: buf.length, chunks: n, by: user.id, at: new Date().toISOString() });
+    return json({ id, url: '/api/media/' + id, size: buf.length, type, name });
+  }
+  async mediaGet(req, id) {
+    if (!/^md_[a-f0-9]{16}$/.test(id)) return fail(404, 'Not found');
+    if (!(await this.session(req, 'dash')) && !(await this.session(req, 'tv'))) return fail(401, 'Please sign in.');
+    const meta = await this.ctx.storage.get('mmeta:' + id); if (!meta) return fail(404, 'Not found');
+    let start = 0, end = meta.size - 1, status = 200; const range = req.headers.get('range');
+    const rm = range && range.match(/bytes=(\d*)-(\d*)/);
+    if (rm) { if (rm[1]) start = +rm[1]; if (rm[2]) end = Math.min(+rm[2], meta.size - 1); if (!rm[1] && rm[2]) { start = meta.size - +rm[2]; end = meta.size - 1; } status = 206; }
+    if (start > end || start >= meta.size) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${meta.size}` } });
+    const out = new Uint8Array(end - start + 1); let off = 0;
+    for (let i = Math.floor(start / CHUNK); i <= Math.floor(end / CHUNK); i++) {
+      const c = await this.ctx.storage.get(`mchunk:${id}:${i}`); const cs = i * CHUNK;
+      const a = Math.max(start, cs) - cs, z = Math.min(end, cs + c.length - 1) - cs + 1; out.set(c.subarray(a, z), off); off += z - a;
+    }
+    const h = { 'content-type': meta.type, 'content-length': String(out.length), 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' };
+    if (meta.type === 'image/svg+xml') h['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+    if (status === 206) h['content-range'] = `bytes ${start}-${end}/${meta.size}`;
+    return new Response(out, { status, headers: h });
+  }
+}

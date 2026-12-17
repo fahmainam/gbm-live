@@ -1,0 +1,77 @@
+/* GBM LIVE — TV start-up. On the GBM LIVE server a TV signs in with an account a Super Admin created,
+   and then plays only the published timeline assigned to that account. Without a server (plain files
+   or the Claude preview) the player runs the local demo as before. */
+(async () => {
+  const P = new URLSearchParams(location.search + '&' + location.hash.slice(1));
+  const asDash = P.has('embed') || P.has('preview') || P.has('intro');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const start = () => { const s = document.createElement('script'); s.src = 'player.js'; document.body.appendChild(s); };
+  const R = GBM.remote;
+  const on = await GBM.boot(asDash ? 'dash' : 'tv');
+  if (!on) return start();
+  if (asDash) {
+    if (!R.user) return message('Sign in to the GBM LIVE dashboard to see this preview.');
+    if (P.has('live') && P.get('screen')) { const r = await R.pull(P.get('screen')); if (!r.ok) return message(r.data.error || 'This TV is not signed in.'); }
+    return start();
+  }
+  if (!R.user) return loginForm();
+  if (R.user.mustChange) return message(`The account “${esc(R.user.username)}” still has its temporary password. Sign in to the dashboard on a computer, set a new password, then sign in here again.`, true);
+  if (!R.tv) return message('This TV could not load its broadcast. Check the connection.', true);
+  if (!R.tv.timeline) return message(`Signed in as ${esc(R.tv.user)}, but no timeline has been published for this account yet. A Super Admin or Broadcast Admin needs to press Publish.`, true);
+  start();
+  setupMenu();
+
+  function shell(html) {
+    let el = document.getElementById('tvgate');
+    if (!el) { el = document.createElement('div'); el.id = 'tvgate'; document.body.appendChild(el); }
+    el.innerHTML = `<div class="tg-card"><div class="tg-brand"><img src="logo.svg" alt="GBM"><span>LIVE</span></div>${html}</div>`;
+    const b = document.getElementById('boot'); if (b) b.classList.add('gone');
+    return el;
+  }
+  function message(html, withSignOut) {
+    const el = shell(`<p class="tg-msg">${html}</p>${withSignOut ? '<button class="tg-btn ghost" id="tgOut">Sign out of this TV</button>' : ''}`);
+    const o = el.querySelector('#tgOut'); if (o) o.onclick = signOut;
+  }
+  function deviceId() {
+    let id = localStorage.getItem('gbmlive.device');
+    if (!id) { id = 'tv-' + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('gbmlive.device', id); }
+    return id;
+  }
+  function loginForm() {
+    const saved = JSON.parse(localStorage.getItem('gbmlive.tvinfo') || '{}');
+    const el = shell(`<h1>Sign in this TV</h1><p class="tg-sub">Use the TV account your GBM LIVE admin gave you. This TV will show the broadcast timeline assigned to that account.</p>
+      <form id="tgForm" autocomplete="off">
+        <label>TV name<input id="tgName" required maxlength="60" value="${esc(saved.name || '')}" placeholder="e.g. Main Reception TV"></label>
+        <label>Location<input id="tgLoc" maxlength="60" value="${esc(saved.location || '')}" placeholder="e.g. Ground floor"></label>
+        <label>Username<input id="tgUser" required autocapitalize="none" spellcheck="false" autocomplete="username"></label>
+        <label>Password<input id="tgPass" type="password" required autocomplete="current-password"></label>
+        <p class="tg-err" id="tgErr" role="alert"></p>
+        <button class="tg-btn" type="submit">Sign in and start broadcasting</button>
+      </form>`);
+    el.querySelector('#tgName').focus();
+    el.querySelector('#tgForm').onsubmit = async e => {
+      e.preventDefault(); const err = el.querySelector('#tgErr'); err.textContent = '';
+      const info = { name: el.querySelector('#tgName').value.trim(), location: el.querySelector('#tgLoc').value.trim() };
+      localStorage.setItem('gbmlive.tvinfo', JSON.stringify(info));
+      const r = await R.api('POST', '/login', { kind: 'tv', username: el.querySelector('#tgUser').value, password: el.querySelector('#tgPass').value, device: Object.assign({ id: deviceId() }, info) });
+      if (!r.ok) { err.textContent = r.data.error || 'Could not sign in.'; return; }
+      location.reload();
+    };
+  }
+  async function signOut() { await R.api('POST', '/logout?as=tv'); location.reload(); }
+  // TV menu: press M (or the remote's Menu / OK long-press mapped to M) to switch timeline or sign out.
+  function setupMenu() {
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'm' && e.key !== 'M' && e.key !== 'ContextMenu') return;
+      if (document.getElementById('tvmenu')) return document.getElementById('tvmenu').remove();
+      const el = document.createElement('div'); el.id = 'tvmenu';
+      el.innerHTML = `<div class="tg-card"><h1>${esc(R.tv.name)}</h1><p class="tg-sub">${esc(R.tv.location || '')} · signed in as ${esc(R.tv.user)}</p>
+        ${R.tv.choices.length > 1 ? `<p class="tg-sub">Timeline</p>${R.tv.choices.map(c => `<button class="tg-btn ${c.id === R.tv.timeline ? '' : 'ghost'}" data-tl="${esc(c.id)}">${esc(c.name)}</button>`).join('')}` : ''}
+        <button class="tg-btn ghost" id="tmOut">Sign out of this TV</button><button class="tg-btn ghost" id="tmClose">Close</button></div>`;
+      document.body.appendChild(el);
+      el.querySelectorAll('[data-tl]').forEach(b => b.onclick = async () => { await R.api('POST', '/tv/timeline', { timeline: b.dataset.tl }); location.reload(); });
+      el.querySelector('#tmOut').onclick = signOut; el.querySelector('#tmClose').onclick = () => el.remove();
+      (el.querySelector('[data-tl]') || el.querySelector('#tmClose')).focus();
+    });
+  }
+})();

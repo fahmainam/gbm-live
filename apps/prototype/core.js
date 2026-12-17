@@ -1,9 +1,11 @@
 /* GBM LIVE — shared core: state store, demo seed, media store, scheduling engine.
-   Prototype persistence: localStorage (state) + IndexedDB (uploaded media).
-   In the production build this module is replaced by the API client + device cache. */
+   Two modes:
+   - Server mode (the Cloudflare deployment): state, accounts, publishing, TVs and media live on the
+     GBM LIVE server (/api). Everyone sees the same channel.
+   - Local mode (opened as plain files, or the Claude preview): localStorage + IndexedDB in this browser. */
 (function (global) {
   'use strict';
-  const KEY = 'gbmlive.state.v2';
+  const KEY = 'gbmlive.state.v3';
   const HB_KEY = 'gbmlive.heartbeats.v1';
   const LOG_KEY = 'gbmlive.pop.v1';
   const TZ = 'Asia/Qatar';
@@ -32,6 +34,7 @@
     nationalday:{ name: 'Qatar National Day', ar: 'اليوم الوطني', color: '#8A1538', accent: '#FFFFFF', intro: 'national', icon: '✧' },
     safety:     { name: 'Health and Safety', ar: 'الصحة والسلامة', color: '#2E5E4E', accent: '#6DBD4F', intro: 'minimal', icon: '✚' },
     profile:    { name: 'Corporate Profile', ar: 'الملف المؤسسي', color: '#0B2545', accent: '#6DBD4F', intro: 'network', icon: '◆' },
+    birthday:   { name: 'Employee Birthday', ar: 'عيد ميلاد سعيد', color: '#2B3B93', accent: '#F2C14E', intro: 'birthday', icon: '✿' },
     visitor:    { name: 'Welcome', ar: 'أهلاً وسهلاً', color: '#0B2545', accent: '#6DBD4F', intro: 'minimal', icon: '✋' },
     channel:    { name: 'GBM LIVE', ar: 'جي بي إم لايف', color: '#06142B', accent: '#6DBD4F', intro: 'none', icon: '●' }
   };
@@ -39,9 +42,9 @@
   const INTRO_TEMPLATES = {
     none: 'No introduction', network: '01 · GBM News Network', breaking: '02 · Breaking News',
     joiner: '03 · New Joiner Reveal', tech: '04 · Technology Spotlight', national: '05 · Qatar National Day',
-    seasonal: '06 · Ramadan & Eid', executive: '07 · Executive Message', minimal: '08 · Minimal Corporate'
+    seasonal: '06 · Ramadan & Eid', executive: '07 · Executive Message', minimal: '08 · Minimal Corporate', birthday: '09 · Happy Birthday'
   };
-  const INTRO_DEFAULT_SEC = { none: 0, network: 4.5, breaking: 3.5, joiner: 6, tech: 4, national: 5, seasonal: 5, executive: 4.5, minimal: 3 };
+  const INTRO_DEFAULT_SEC = { none: 0, network: 4.5, breaking: 3.5, joiner: 6, tech: 4, national: 5, seasonal: 5, executive: 4.5, minimal: 3, birthday: 5 };
 
   const PRIORITY = { P0: 'Emergency', P1: 'Breaking', P2: 'Time-sensitive', P3: 'Regular', P4: 'Evergreen' };
 
@@ -109,14 +112,18 @@
       ann({ id: 'urgent', category: 'breaking', type: 'text', title: 'Fire drill at 11:00 today', titleAr: 'تمرين إخلاء الساعة ١١:٠٠ اليوم', subtitle: 'Please follow the instructions of floor wardens', priority: 'P1', duration: 20, status: 'draft' }),
       ann({ id: 'visit1', category: 'visitor', type: 'visitor', title: 'GBM Qatar welcomes', subtitle: 'Demo Guest · Example Company', description: 'Quarterly business review', duration: 20, status: 'draft' })
     ];
+    const md = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, month: '2-digit', day: '2-digit' }).format(new Date());
+    const today0 = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()) + 'T00:00:00+03:00');
+    A.push(ann({ id: 'bday1', category: 'birthday', type: 'birthday', title: 'Happy Birthday, Mariam Khalid', subtitle: 'Project Coordinator · Projects', description: 'Wishing you a wonderful birthday and a fantastic year ahead.', person: { name: 'Mariam Khalid', title: 'Project Coordinator (sample)', dept: 'Projects', initials: 'MK', dob: md.replace('/', '-') }, duration: 15, start: today0.toISOString(), end: new Date(today0.getTime() + 864e5 - 60e3).toISOString() }));
     const order = ['open', 'qnd', 'qndvid', 'exec1', 'welcomevid', 'social', 'join1', 'idc', 'gov1', 'prof', 'tech1', 'cyber1', 'evt1', 'gov3', 'join2', 'hr1', 'recog1', 'eid', 'ramadan', 'close'];
     return {
-      version: 2,
+      version: 3,
       announcements: A,
+      // Broadcast timelines by audience. Each TV account is assigned the timelines it may show.
       playlists: [
-        { id: 'main', name: 'Main office loop', items: order },
-        { id: 'reception', name: 'Reception — profile & partners', items: ['open', 'qndvid', 'social', 'idc', 'prof', 'part1', 'tech1', 'evt1', 'close'] },
-        { id: 'lounge', name: 'Employee lounge — HR & people', items: ['open', 'welcomevid', 'join1', 'join2', 'recog1', 'hr1', 'gov1', 'gov3', 'cyber1', 'qnd', 'close'] }
+        { id: 'main', name: 'Main — everyone', audience: 'all', items: order.slice(0, -1).concat(['bday1', 'close']) },
+        { id: 'hr', name: 'HR & employees', audience: 'employees', items: ['open', 'welcomevid', 'bday1', 'join1', 'join2', 'recog1', 'hr1', 'gov1', 'gov3', 'cyber1', 'qnd', 'close'] },
+        { id: 'partners', name: 'Partners & guest visitors', audience: 'visitors', items: ['open', 'qndvid', 'social', 'idc', 'prof', 'part1', 'tech1', 'evt1', 'close'] }
       ],
       ticker: [
         { id: 't1', text: 'Happy Qatar National Day from all of us at GBM Qatar', textAr: 'كل عام وقطر بخير', priority: 'high', enabled: true },
@@ -125,8 +132,8 @@
         { id: 't4', text: 'DEMO CONTENT — all names and stories on this channel are fictional samples', enabled: true }
       ],
       screens: [
-        { id: 'reception', name: 'Main Reception', location: 'Ground floor', playlist: 'reception', concept: 'network', lang: 'en' },
-        { id: 'lounge', name: 'Employee Lounge', location: '2nd floor', playlist: 'lounge', concept: 'studio', lang: 'bi' },
+        { id: 'reception', name: 'Main Reception', location: 'Ground floor', playlist: 'partners', concept: 'network', lang: 'en' },
+        { id: 'lounge', name: 'Employee Lounge', location: '2nd floor', playlist: 'hr', concept: 'studio', lang: 'bi' },
         { id: 'exec', name: 'Executive Floor', location: '5th floor', playlist: 'main', concept: 'minimal', lang: 'en' },
         { id: 'booth', name: 'Exhibition Booth', location: 'Mobile', playlist: 'main', concept: 'network', lang: 'en' }
       ],
@@ -139,27 +146,36 @@
   }
 
   function load() {
-    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.version === 2) return s; } catch (e) {}
+    if (remote.on) { if (!remote.cache) remote.cache = seed(); return remote.cache; }
+    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.version === 3) return s; } catch (e) {}
     const s = seed(); localStorage.setItem(KEY, JSON.stringify(s)); return s;
   }
   function save(s, why) {
+    if (remote.on) { remote.cache = s; remote.queuePush(why); return; }
     localStorage.setItem(KEY, JSON.stringify(s));
     if (chan) chan.postMessage({ t: 'state', why: why || '' });
   }
-  function reset() { localStorage.removeItem(KEY); localStorage.removeItem(LOG_KEY); const s = load(); save(s, 'reset'); return s; }
+  function reset() { if (remote.on) { const s = seed(); s.media = DEMO_MEDIA.slice(); save(s, 'reset'); return s; } localStorage.removeItem(KEY); localStorage.removeItem(LOG_KEY); const s = load(); save(s, 'reset'); return s; }
   function subscribe(fn) {
+    if (remote.on) { remote.listeners.push(fn); remote.connect(); return; }
     if (chan) chan.addEventListener('message', e => fn(e.data));
     else global.addEventListener('storage', e => { if (e.key === KEY || e.key === HB_KEY) fn({ t: e.key === KEY ? 'state' : 'hb' }); });
   }
 
   /* ---------- heartbeats & proof of play ---------- */
   function heartbeat(screenId, info) {
+    if (remote.on) {
+      // Send only when what's on screen changes, or every 30 s, to keep the server quiet (and free).
+      const l = remote.lastHb || {};
+      if (remote.kind === 'tv' && (info.ann !== l.ann || info.ack !== l.ack || info.now !== l.now || Date.now() - (l.at || 0) > 30000)) { remote.lastHb = Object.assign({ at: Date.now() }, info); remote.send(Object.assign({ t: 'hb' }, info)); }
+      return;
+    }
     let hb = {}; try { hb = JSON.parse(localStorage.getItem(HB_KEY)) || {}; } catch (e) {}
     hb[screenId] = Object.assign({ at: Date.now() }, info);
     localStorage.setItem(HB_KEY, JSON.stringify(hb));
     if (chan) chan.postMessage({ t: 'hb', screen: screenId });
   }
-  function heartbeats() { try { return JSON.parse(localStorage.getItem(HB_KEY)) || {}; } catch (e) { return {}; } }
+  function heartbeats() { if (remote.on) return Object.fromEntries((remote.tvs || []).filter(t => t.online).map(t => [t.id, { at: t.lastSeen, now: t.now, ann: t.ann, app: t.app, res: t.res, ack: t.ack }])); try { return JSON.parse(localStorage.getItem(HB_KEY)) || {}; } catch (e) { return {}; } }
   function logPlay(entry) {
     let l = []; try { l = JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch (e) {}
     l.push(entry); if (l.length > 1000) l = l.slice(-1000);
@@ -206,6 +222,10 @@
     return dbp;
   }
   async function mediaPut(blob) {
+    if (remote.on) {
+      const r = await fetch('/api/media', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': blob.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(blob.name || 'upload'), 'x-gbm-client': remote.kind }, body: blob });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Upload failed'); return j.id;
+    }
     const id = uid('med'); const d = await db();
     await new Promise((res, rej) => { const tx = d.transaction('m', 'readwrite'); tx.objectStore('m').put(blob, id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
     return id;
@@ -214,9 +234,83 @@
   async function mediaURL(id) {
     if (!id) return null; if (typeof id === 'object') { if (id.src) return id.src; id = id.id; if (!id) return null; }
     if (urlCache[id]) return urlCache[id];
+    if (/^md_[a-f0-9]{16}$/.test(id)) return '/api/media/' + id;
+    if (remote.on) return null;
     const d = await db();
     const blob = await new Promise((res) => { const g = d.transaction('m').objectStore('m').get(id); g.onsuccess = () => res(g.result); g.onerror = () => res(null); });
     if (!blob) return null; return (urlCache[id] = URL.createObjectURL(blob));
+  }
+
+  /* ---------- server mode ---------- */
+  const remote = {
+    on: false, kind: 'dash', user: null, perms: [], roles: {}, version: 0, cache: null, published: null, tv: null, tvs: [], listeners: [], ws: null, timer: 0, notes: [], pushing: false, again: false, setup: null,
+    async api(method, path, body) {
+      const r = await fetch('/api' + path, { method, credentials: 'same-origin', cache: 'no-store', headers: Object.assign({ 'x-gbm-client': remote.kind }, body !== undefined ? { 'content-type': 'application/json' } : {}), body: body !== undefined ? JSON.stringify(body) : undefined });
+      const data = await r.json().catch(() => ({})); return { ok: r.ok, status: r.status, data };
+    },
+    emit(m) { remote.listeners.forEach(f => { try { f(m); } catch (e) { console.error(e); } }); },
+    async pull(feedFor) {
+      if (remote.kind === 'tv' || feedFor) {
+        const r = await remote.api('GET', feedFor ? '/preview/feed?device=' + encodeURIComponent(feedFor) : '/tv/feed'); if (!r.ok) return r;
+        if (feedFor) remote.feedFor = feedFor;
+        remote.cache = r.data.state; remote.tv = r.data.tv; remote.publishedAt = r.data.publishedAt; return r;
+      }
+      const r = await remote.api('GET', '/state'); if (!r.ok) return r;
+      remote.version = r.data.version; remote.published = r.data.published;
+      const st = r.data.state && r.data.state.announcements ? r.data.state : null;
+      remote.cache = st || seed(); remote.fresh = !st;
+      remote.tvs = (r.data.state && r.data.state.screens) || []; remote.cache.screens = remote.mapTvs(remote.tvs); remote.cache.audit = (r.data.state && r.data.state.audit) || [];
+      remote.cache.media = remote.cache.media || [];
+      return r;
+    },
+    // A signed-in TV plays a timeline; the player calls that the screen's playlist.
+    mapTvs(list) { return (list || []).map(t => Object.assign({}, t, { playlist: t.timeline })); },
+    note(msg) { if (msg) remote.notes.push(msg); },
+    queuePush() { clearTimeout(remote.timer); remote.timer = setTimeout(() => { remote.timer = 0; remote.push(); }, 250); },
+    // Save anything still waiting, so a Publish sends the latest edits.
+    async flush() { if (remote.timer) { clearTimeout(remote.timer); remote.timer = 0; await remote.push(); } while (remote.pushing) await new Promise(r => setTimeout(r, 50)); },
+    async push() {
+      if (remote.pushing) { remote.again = true; return; }
+      remote.pushing = true; const notes = remote.notes.splice(0);
+      const body = Object.assign({}, remote.cache); delete body.screens; delete body.audit; delete body.users;
+      const r = await remote.api('PUT', '/state', { baseVersion: remote.version, state: body, auditAdd: notes });
+      remote.pushing = false;
+      if (r.ok) { remote.version = r.data.version; remote.fresh = false; if (r.data.published) { remote.published = r.data.published; remote.emit({ t: 'published' }); } }
+      else if (r.status === 409) { await remote.pull(); remote.emit({ t: 'state', why: 'conflict', msg: r.data.error }); }
+      else { await remote.pull(); remote.emit({ t: 'state', why: 'denied', msg: r.data.error || 'That change was not saved.' }); }
+      if (remote.again) { remote.again = false; remote.push(); }
+    },
+    connect() {
+      if (remote.ws || !remote.user) return;
+      const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws?as=' + remote.kind);
+      remote.ws = ws; let ping;
+      ws.onopen = () => { remote.backoff = 1000; ping = setInterval(() => { try { ws.send('{"t":"ping"}'); } catch (e) {} }, 25000); if (remote.kind === 'dash') remote.refreshTvs(); if (remote.lastHb) { remote.lastHb.at = 0; } };
+      ws.onmessage = async e => {
+        let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+        if (m.t === 'signedout') { location.reload(); return; }
+        if (remote.kind === 'tv' && m.t === 'feed') { await remote.pull(); remote.emit({ t: 'state', why: 'published' }); }
+        if (remote.feedFor) { if (['feed', 'published', 'tvs', 'state'].includes(m.t)) { await remote.pull(remote.feedFor); remote.emit({ t: 'state', why: 'published' }); } return; }
+        if (remote.kind === 'dash' && m.t === 'state' && m.version > remote.version && !remote.pushing && !remote.timer) { await remote.pull(); remote.emit({ t: 'state', why: 'remote' }); }
+        if (remote.kind === 'dash' && m.t === 'published') { const r = await remote.api('GET', '/state'); if (r.ok) remote.published = r.data.published; remote.emit({ t: 'published' }); }
+        if (remote.kind === 'dash' && (m.t === 'tvs' || m.t === 'hb')) { if (m.t === 'hb') { const t = remote.tvs.find(x => x.id === m.id); if (t) Object.assign(t, { lastSeen: m.at, now: m.now, ann: m.ann, ack: m.ack, online: true }); if (remote.cache) remote.cache.screens = remote.mapTvs(remote.tvs); remote.emit({ t: 'hb', id: m.id }); } else remote.refreshTvs(); }
+      };
+      ws.onclose = () => { clearInterval(ping); remote.ws = null; remote.backoff = Math.min(30000, (remote.backoff || 1000) * 2); setTimeout(remote.connect, remote.backoff); };
+    },
+    async refreshTvs() { const r = await remote.api('GET', '/tvs'); if (r.ok) { remote.tvs = r.data.tvs; if (remote.cache) remote.cache.screens = remote.mapTvs(remote.tvs); remote.emit({ t: 'tvs' }); } },
+    send(m) { if (remote.ws && remote.ws.readyState === 1) remote.ws.send(JSON.stringify(m)); },
+    async publish(timeline) { const r = await remote.api('POST', '/publish', timeline ? { timeline } : {}); if (r.ok) remote.published = r.data.published; return r; },
+    async tvUpdate(id, patch) { const r = await remote.api('PATCH', '/tvs/' + encodeURIComponent(id), patch); if (r.ok) await remote.refreshTvs(); return r; }
+  };
+  // kind: 'dash' for the dashboard and its previews, 'tv' for a television.
+  async function boot(kind) {
+    remote.kind = kind;
+    try { const h = await fetch('/api/health', { cache: 'no-store' }); const j = await h.json(); if (!h.ok || !j.server) return false; } catch (e) { return false; }
+    remote.on = true;
+    const me = await remote.api('GET', '/me');
+    if (me.ok) { remote.user = me.data.user; remote.perms = me.data.perms; remote.roles = me.data.roles || {}; remote.device = me.data.device; }
+    else { const su = await remote.api('GET', '/setup'); remote.setup = su.ok ? su.data : null; }
+    if (remote.user && !remote.user.mustChange) await remote.pull();
+    return true;
   }
 
   /* ---------- time helpers (Doha) ---------- */
@@ -225,6 +319,6 @@
   function hijriDate(d) { try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(d || new Date()); } catch (e) { return ''; } }
   function fmtDur(s) { s = Math.round(s); const m = Math.floor(s / 60), r = s % 60; return m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`; }
 
-  global.GBM = { KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
+  global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
     heartbeat, heartbeats, logPlay, playLog, whyNot, eligible, activeOverride, itemSeconds, mediaPut, mediaURL, dohaTime, dohaDate, hijriDate, fmtDur };
 })(window);

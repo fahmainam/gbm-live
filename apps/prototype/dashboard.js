@@ -3,15 +3,24 @@
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const C = GBM.CATEGORIES;
+// SERVER: running on the GBM LIVE server (accounts, passwords, publishing). Otherwise a local preview with demo accounts.
+const R = GBM.remote, SERVER = R.on;
 let S = GBM.load();
 const A = GBMAuth;
-function normalize() { S.media = S.media || []; S.audit = S.audit || []; S.overrideHistory = S.overrideHistory || []; if (!S.users || !S.users.length) S.users = A.DEMO_USERS.map(u => Object.assign({}, u)); S.settings.org = S.settings.org || null; }
+function normalize() { S.media = S.media || []; S.audit = S.audit || []; S.overrideHistory = S.overrideHistory || []; S.screens = S.screens || []; if (!SERVER && (!S.users || !S.users.length || S.users.some(u => !A.ROLES[u.role]))) S.users = A.DEMO_USERS.map(u => Object.assign({}, u)); S.settings.org = S.settings.org || null; }
 normalize();
-const me = () => { const ss = A.session(); const u = ss && S.users.find(x => x.id === ss.userId); return u && u.active !== false ? u : null; };
-const can = p => A.can(me(), p);
+const me = () => { if (SERVER) return R.user && !R.user.mustChange ? R.user : null; const ss = A.session(); const u = ss && S.users.find(x => x.id === ss.userId); return u && u.active !== false ? u : null; };
+const can = p => A.can(me(), p, S.settings);
+const HRC = A.HR_CATEGORIES;
+const canCompose = () => can('content.edit') || can('content.hr');
+// HR Admins may only touch New Joiner and Birthday items, on the timelines assigned to them.
+const canEditAnn = a => !!a && (can('content.edit') || (can('content.hr') && HRC.includes(a.category)));
+const myTimelines = () => { const u = me(); const t = (u && u.timelines) || []; return S.playlists.filter(p => can('content.edit') || !t.length || t.includes(p.id)); };
+const AUD = [['all', 'Everyone (main)'], ['employees', 'HR & employees'], ['visitors', 'Partners & guest visitors'], ['other', 'Other']];
+const audLabel = k => (AUD.find(a => a[0] === k) || [0, 'Audience not set'])[1];
 // Which permission opens each page. Pages not listed are open to every signed-in role.
-const VIEW_PERM = { create: 'content.edit', timeline: 'content.edit', ticker: 'content.edit', media: 'content.edit', motion: 'content.edit', categories: 'content.edit', breaking: 'broadcast.breaking', screens: 'screens.manage', brand: 'settings.manage', users: 'users.manage' };
-const canView = v => !VIEW_PERM[v] || can(VIEW_PERM[v]);
+const VIEW_PERM = { create: ['content.edit', 'content.hr'], timeline: ['content.edit', 'content.hr'], ticker: 'content.edit', media: 'content.edit', motion: 'content.edit', categories: 'content.edit', breaking: 'broadcast.breaking', screens: 'screens.manage', brand: 'settings.manage', users: 'users.manage' };
+const canView = v => !VIEW_PERM[v] || [].concat(VIEW_PERM[v]).some(can);
 let view = 'dashboard';
 const ui = { pl: 'main', sel: new Set(), undo: [], redo: [], clip: [], zoom: 5, filter: 'all', wiz: null, step: 0, dash: 'reception', simAt: null, simScreen: 'reception', motion: 'network' };
 
@@ -32,7 +41,8 @@ const TITLES = Object.fromEntries(NAV.flatMap(g => g[1]).map(x => [x[0], x[1]]))
 
 /* ---------- helpers ---------- */
 function commit(why, msg) {
-  if (msg) { S.audit.unshift({ at: new Date().toISOString(), who: me() ? `${me().name} · ${A.ROLES[me().role].name}` : 'System', msg }); S.audit = S.audit.slice(0, 300); }
+  if (SERVER) { if (msg) R.note(msg); GBM.save(S, why || 'edit'); refresh(); return; }
+  if (msg) { S.audit.unshift({ at: new Date().toISOString(), who: me() ? `${me().name} · ${roleName(me().role)}` : 'System', msg }); S.audit = S.audit.slice(0, 300); }
   GBM.save(S, why || 'edit'); refresh();
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 2600); }
@@ -40,7 +50,7 @@ function modal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.a
 function closeModal() { $('#modal').classList.remove('on'); $('#modalBody').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.dataset.close != null) closeModal(); });
 const byId = id => S.announcements.find(a => a.id === id);
-const online = () => { const hb = GBM.heartbeats(); return Object.fromEntries(S.screens.map(s => [s.id, hb[s.id] && Date.now() - hb[s.id].at < 10000 ? hb[s.id] : null])); };
+const online = () => { const hb = GBM.heartbeats(); return Object.fromEntries(S.screens.map(s => [s.id, hb[s.id] && (SERVER || Date.now() - hb[s.id].at < 10000) ? hb[s.id] : null])); };
 function statusOf(a) {
   if (a.deleted) return ['Deleted', 'bad'];
   const w = GBM.whyNot(a, Date.now());
@@ -70,7 +80,13 @@ try { setDir(localStorage.getItem('gbmlive.dir') !== 'a'); } catch (e) { setDir(
 
 function render() { if (!me()) return showLogin(); hideLogin(); renderMe(); if (!canView(view)) { renderNav(); $('#pageTitle').textContent = TITLES[view] || ''; $('#view').innerHTML = noAccess(view); guard(); return; } renderNav(); $('#pageTitle').textContent = TITLES[view] || (view === 'list' && ui.filter === 'pending' ? 'Approvals' : ''); $('#view').innerHTML = (V[view] || V.dashboard).html(); (V[view] || V.dashboard).after?.(); guard(); }
 function refresh() { if (!me()) return render(); renderNav(); const v = V[view] || V.dashboard; if (v.update) v.update(); else { const y = scrollY; $('#view').innerHTML = v.html(); v.after?.(); scrollTo(0, y); } guard(); }
-GBM.subscribe(m => { if (m.t !== 'state') return; S = GBM.load(); normalize(); refresh(); });
+GBM.subscribe(m => {
+  if (m.t === 'state') { S = GBM.load(); normalize(); if (m.msg && (m.why === 'denied' || m.why === 'conflict')) toast(m.msg); refresh(); return; }
+  if (SERVER && (m.t === 'published' || m.t === 'tvs')) { refresh(); return; }
+  if (SERVER && m.t === 'hb' && ['dashboard', 'live', 'screens'].includes(view)) { const v = V[view]; if (v.tick) v.tick(); }
+});
+document.addEventListener('click', e => { if (e.target.closest('[data-tvlink]')) shareLink('TV sign-in page', location.origin + '/player', 'Open this address in the browser or kiosk app on each office TV, then sign in with a TV account from Users &amp; Roles. The TV then shows up under Screen Management with its name and location.'); });
+const emptyTvs = () => `<div class="card"><div class="empty"><h2>No TVs are signed in</h2><p class="muted">On each office TV, open <code>${esc(location.origin)}/player</code> and sign in with a TV account from Users &amp; Roles. Signed-in TVs appear here by name and location.</p><button class="btn" data-tvlink>TV sign-in link &amp; QR</button></div></div>`;
 setInterval(() => { const v = V[view]; if (v && v.tick) v.tick(); }, 2000);
 
 /* ---------- views ---------- */
@@ -78,11 +94,12 @@ const V = {};
 
 V.dashboard = {
   html() {
+    const d = dashSel();
     return `<div class="grid kpis" id="kpis"></div>
     <div class="grid split" style="margin-top:16px">
-      <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Live television preview</h2>
-        <select id="dashScreen" style="width:auto">${S.screens.map(s => `<option value="${s.id}" ${s.id === ui.dash ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-        <div style="margin-top:14px">${tv(`player.html?screen=${ui.dash}`)}</div>
+      <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${SERVER ? 'Timeline preview' : 'Live television preview'}</h2>
+        <select id="dashScreen" style="width:auto">${(SERVER ? myTimelines() : S.screens).map(s => `<option value="${esc(s.id)}" ${s.id === ui.dash ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+        <div style="margin-top:14px">${tv(d.src)}</div>
         <div class="tvlabel" id="tvlabel"></div>
         <div class="row" style="margin-top:14px"><button class="btn" data-go2="create">New announcement</button><button class="btn ghost" data-go2="media">Upload media</button><button class="btn red" data-go2="breaking">Publish urgent message</button><button class="btn ghost" data-go2="screens">Manage displays</button><button class="btn ghost" id="fsBtn">Fullscreen</button></div>
       </div>
@@ -107,16 +124,17 @@ V.dashboard = {
     const today = GBM.playLog().filter(l => l.start.slice(0, 10) === new Date().toISOString().slice(0, 10));
     const errs = today.filter(l => l.status === 'error').length;
     let store = ''; try { const e = await navigator.storage.estimate(); store = `${(e.usage / 1048576).toFixed(1)} MB`; } catch (e) { store = '—'; }
-    const hb = on[ui.dash]; const o = GBM.activeOverride(S);
-    const k = [['Currently broadcasting', hb ? esc(hb.now) : '—', hb ? 'on ' + esc(S.screens.find(s => s.id === ui.dash).name) : 'preview loading'],
+    const d = dashSel(); const hb = on[d.id]; const o = GBM.activeOverride(S);
+    const k = [['Currently broadcasting', hb ? esc(hb.now) : '—', hb ? 'on ' + esc(d.name) : SERVER ? 'no signed-in TV on this timeline' : 'preview loading'],
       ['Connected screens', `${nOn}/${S.screens.length}`, nOn < S.screens.length ? `${S.screens.length - nOn} offline (player not open)` : 'all online'],
       ['Active announcements', live.length, 'eligible right now'], ['Scheduled', sched.length, 'start automatically'], ['Expiring within 7 days', exp.length, exp[0] ? esc(exp[0].title) : '—'],
       ['Pending approval', pend.length, pend.length ? 'review in Approvals' : 'all clear'], ["Today's broadcasts", today.filter(l => l.status === 'completed').length, `${today.length} plays logged`],
-      ['Media storage', store, 'browser storage (prototype)'], ['System health', o ? 'Override live' : errs ? `${errs} errors` : 'Healthy', o ? esc(o.title) : 'no playback failures today']];
+      SERVER ? ['Unpublished timelines', dirtyCount(), dirtyCount() ? 'press Publish to update TVs' : 'TVs show the latest version'] : ['Media storage', store, 'browser storage (prototype)'], ['System health', o ? 'Override live' : errs ? `${errs} errors` : 'Healthy', o ? esc(o.title) : 'no playback failures today']];
     if (!$('#kpis')) return; $('#kpis').innerHTML = k.map(([l, n, s], i) => `<div class="card kpi"><div class="l">${l}</div><div class="n" style="${i === 0 ? 'font-size:17px;line-height:1.3;min-height:44px' : ''}">${n}</div><div class="s">${s}</div></div>`).join('');
-    const sc = S.screens.find(s => s.id === ui.dash); const pl = S.playlists.find(p => p.id === sc.playlist);
+    const sc = d; const pl = S.playlists.find(p => p.id === sc.playlist) || S.playlists[0];
     const L = GBM.eligible(S, sc.playlist, Date.now(), sc.id); const i = Math.max(0, L.findIndex(a => hb && a.id === hb.ann));
-    $('#tvlabel').innerHTML = `<span class="dot ${hb ? 'on' : 'off'}"></span>${hb ? 'Online' : 'Connecting'} · Playlist: <b>${esc(pl.name)}</b> · Concept: ${esc(sc.concept)} · Language: ${esc(sc.lang)} · Loop length ${GBM.fmtDur(L.reduce((t, a) => t + GBM.itemSeconds(a), 0))}`;
+    if (!$('#tvlabel')) return;
+    $('#tvlabel').innerHTML = SERVER ? `<span class="dot ${hb ? 'on' : 'off'}"></span>${hb ? 'On air on ' + esc(d.name) : 'Working copy'} · Timeline: <b>${esc(pl.name)}</b> · ${pubInfo(pl.id) && pubInfo(pl.id).dirty ? 'has changes TVs are not showing yet' : 'TVs show this version'} · Loop length ${GBM.fmtDur(L.reduce((t, a) => t + GBM.itemSeconds(a), 0))}` : `<span class="dot ${hb ? 'on' : 'off'}"></span>${hb ? 'Online' : 'Connecting'} · Playlist: <b>${esc(pl.name)}</b> · Concept: ${esc(sc.concept)} · Language: ${esc(sc.lang)} · Loop length ${GBM.fmtDur(L.reduce((t, a) => t + GBM.itemSeconds(a), 0))}`;
     const next = L.slice(i + 1).concat(L.slice(0, i + 1)).slice(0, 6);
     $('#upnext').innerHTML = next.length ? `<table>${next.map(a => `<tr><td style="width:14px"><span class="sw" style="background:${C[a.category].color};box-shadow:inset -4px 0 0 ${C[a.category].accent}"></span></td><td>${esc(a.title)}<div class="small muted">${esc(C[a.category].name)}</div></td><td class="small muted" style="text-align:right">${GBM.fmtDur(GBM.itemSeconds(a))}</td></tr>`).join('')}</table>` : '<div class="empty">Nothing eligible: the fallback loop is playing.</div>';
     const attn = [...pend.map(a => [a, 'Awaiting approval', 'approve']), ...exp.map(a => [a, 'Expires ' + fmtDT(a.end), 'extend'])].slice(0, 6);
@@ -127,10 +145,16 @@ V.dashboard = {
   tick() { this.update(); }
 };
 
+function dashSel() {
+  if (!SERVER) { const sc = S.screens.find(s => s.id === ui.dash) || S.screens[0]; ui.dash = sc.id; return Object.assign({ src: `player.html?screen=${sc.id}` }, sc); }
+  const pls = myTimelines(); const pl = pls.find(p => p.id === ui.dash) || pls[0] || S.playlists[0]; ui.dash = pl.id; const t = S.screens.find(s => s.playlist === pl.id && s.online);
+  return { id: t ? t.id : '_preview', name: t ? t.name : pl.name, playlist: pl.id, concept: t ? t.concept : 'network', lang: t ? t.lang : 'en', src: `player.html?embed&screen=_preview&playlist=${encodeURIComponent(pl.id)}` };
+}
 V.live = {
   html() {
-    return `<p class="muted" style="margin-top:0">Each frame below is a real player connected to the same broadcast engine, the way four office televisions would be. Changes you make anywhere in the dashboard reach them within a second.</p>
-    <div class="grid wall">${S.screens.map(s => `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><b>${esc(s.name)}</b><span class="small muted" id="st-${s.id}"></span></div>${tv(`player.html?screen=${s.id}`)}</div>`).join('')}</div>`;
+    if (SERVER && !S.screens.length) return emptyTvs();
+    return `<p class="muted" style="margin-top:0">${SERVER ? 'Each frame shows what a signed-in TV is playing: the published version of its timeline.' : 'Each frame below is a real player connected to the same broadcast engine, the way four office televisions would be. Changes you make anywhere in the dashboard reach them within a second.'}</p>
+    <div class="grid wall">${S.screens.map(s => `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><b>${esc(s.name)}${s.location ? ` <span class="small muted">· ${esc(s.location)}</span>` : ''}</b><span class="small muted" id="st-${s.id}"></span></div>${tv(SERVER ? `player.html?screen=${encodeURIComponent(s.id)}&embed&live` : `player.html?screen=${s.id}`)}</div>`).join('')}</div>`;
   },
   update() { const on = online(); S.screens.forEach(s => { const e = $('#st-' + s.id); if (e) e.innerHTML = `<span class="dot ${on[s.id] ? 'on' : 'off'}"></span> ${on[s.id] ? esc(on[s.id].now) : 'connecting'}`; }); },
   after() { this.update(); }, tick() { this.update(); }
@@ -180,7 +204,7 @@ V.list = {
 };
 
 function previewModal(id, concept) {
-  const a = byId(id); const cs = concept || S.screens[0].concept;
+  const a = byId(id); const cs = concept || (S.screens[0] || {}).concept || 'network';
   modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(a.title)}</h2><button class="btn sm ghost" data-close>Close</button></div>
     <div class="steps" style="margin:12px 0">${['network', 'studio', 'minimal'].map(c => `<button data-pc="${c}" class="${c === cs ? 'on' : ''}">${{ network: 'News Network', studio: 'Studio Split', minimal: 'Minimal Corporate' }[c]}</button>`).join('')}</div>
     ${tv(`player.html?preview=${id}&embed&concept=${cs}`)}<p class="small muted">Television mockup. Plays the intro and the content in a loop with this announcement's real settings.</p>`);
@@ -189,11 +213,16 @@ function previewModal(id, concept) {
 $('#modal .card').style.maxWidth = '980px';
 
 /* ----- create / edit wizard ----- */
-const TYPES = [['text', 'Text announcement', 'Headline on branded motion background', 'corporate'], ['image', 'Image announcement', 'PNG, JPG, WebP or SVG', 'corporate'], ['video', 'Video announcement', 'MP4, MOV or WebM', 'corporate'], ['joiner', 'New joiner', 'Photo + details → animated welcome', 'joiner'], ['executive', 'Executive message', 'Leadership portrait or video', 'management'], ['breaking', 'Breaking news', 'Red treatment, P1 priority', 'breaking'], ['partner', 'Partner news', 'Co-branded technology story', 'partner'], ['countdown', 'Event countdown', 'Live days / hours / minutes', 'events'], ['seasonal', 'Seasonal greeting', 'National Day, Ramadan, Eid', 'nationalday'], ['visitor', 'Visitor welcome', 'Reception guest screen', 'visitor']];
+const TYPES = [['text', 'Text announcement', 'Headline on branded motion background', 'corporate'], ['image', 'Image announcement', 'PNG, JPG, WebP or SVG', 'corporate'], ['video', 'Video announcement', 'MP4, MOV or WebM', 'corporate'], ['joiner', 'New joiner', 'Photo + details → animated welcome', 'joiner'], ['birthday', 'Employee birthday', 'Photo + birthday → wishes from GBM', 'birthday'], ['executive', 'Executive message', 'Leadership portrait or video', 'management'], ['breaking', 'Breaking news', 'Red treatment, P1 priority', 'breaking'], ['partner', 'Partner news', 'Co-branded technology story', 'partner'], ['countdown', 'Event countdown', 'Live days / hours / minutes', 'events'], ['seasonal', 'Seasonal greeting', 'National Day, Ramadan, Eid', 'nationalday'], ['visitor', 'Visitor welcome', 'Reception guest screen', 'visitor']];
 const STEPS = ['Type', 'Content', 'Media', 'Template', 'Playback', 'Schedule', 'Preview & publish'];
 V.create = {
   html() {
-    if (!ui.wiz) { ui.wiz = GBM.ann({ id: GBM.uid('ann'), status: 'draft', demo: false, type: 'text', start: null, end: new Date(Date.now() + 14 * 864e5).toISOString() }); ui.wiz._playlists = ['main']; ui.step = 0; }
+    if (!ui.wiz) {
+      const hr = !can('content.edit');
+      ui.wiz = GBM.ann(Object.assign({ id: GBM.uid('ann'), status: 'draft', demo: false, type: 'text', start: null, end: new Date(Date.now() + 14 * 864e5).toISOString() }, hr ? { type: 'joiner', category: 'joiner', title: 'Welcome to the GBM family' } : {}));
+      if (hr) { const it = C.joiner.intro; ui.wiz.intro = { enabled: it !== 'none', template: it, duration: GBM.INTRO_DEFAULT_SEC[it] }; ui.wiz.person = ui.wiz.person || { name: '', title: '', dept: '' }; }
+      ui.wiz._playlists = myTimelines().map(p => p.id).filter(id => id === 'main' || (hr && id === 'hr')).slice(0, 2); ui.step = 0;
+    }
     const w = ui.wiz; w._playlists = w._playlists || S.playlists.filter(p => p.items.includes(w.id)).map(p => p.id);
     const isEdit = !!byId(w.id);
     const body = [this.s0, this.s1, this.s2, this.s3, this.s4, this.s5, this.s6][ui.step].call(this, w);
@@ -202,13 +231,13 @@ V.create = {
       <div class="row" style="margin-top:20px;justify-content:space-between"><button class="btn ghost" id="wBack" ${ui.step ? '' : 'disabled'}>Back</button>
       <div class="row"><button class="btn ghost" id="wCancel">Cancel</button><button class="btn ghost" id="wDraft">Save as draft</button>${ui.step < 6 ? '<button class="btn" id="wNext">Continue</button>' : ''}</div></div></div>`;
   },
-  s0(w) { return `<div class="types">${TYPES.map(([k, l, d]) => `<button data-type="${k}" class="${w.type === k || (k === 'image' && w.type === 'image') ? 'on' : ''}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>`; },
+  s0(w) { return `${can('content.edit') ? '' : '<p class="muted small">HR Admins can compose New Joiner and Happy Birthday announcements. A Broadcast Admin approves them and publishes the timeline.</p>'}<div class="types">${TYPES.filter(t => can('content.edit') || HRC.includes(t[3])).map(([k, l, d]) => `<button data-type="${k}" class="${w.type === k || (k === 'image' && w.type === 'image') ? 'on' : ''}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>`; },
   s1(w) {
     const p = w.person || {};
     return `<div class="form">
       <label class="f wide">Headline<input type="text" id="title" value="${esc(w.title)}" maxlength="90"><span class="h">Keep TV headlines under about 60 characters for readability at a distance.</span></label>
       <label class="f">Subtitle<input type="text" id="subtitle" value="${esc(w.subtitle)}"></label>
-      <label class="f">Category<select id="category">${Object.entries(C).filter(([k]) => k !== 'channel').map(([k, c]) => `<option value="${k}" ${w.category === k ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
+      <label class="f">Category<select id="category">${Object.entries(C).filter(([k]) => k !== 'channel' && (can('content.edit') || HRC.includes(k))).map(([k, c]) => `<option value="${k}" ${w.category === k ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
       <label class="f">Arabic headline<input type="text" id="titleAr" dir="rtl" value="${esc(w.titleAr)}"></label>
       <label class="f">Arabic subtitle<input type="text" id="subtitleAr" dir="rtl" value="${esc(w.subtitleAr)}"></label>
       <label class="f wide">Description<textarea id="description">${esc(w.description)}</textarea></label>
@@ -216,7 +245,8 @@ V.create = {
       <label class="f">Source<input type="text" id="source" value="${esc(w.source)}"></label>
       <label class="f">QR code destination<input type="url" id="qr" value="${esc(w.qr)}" placeholder="https://"></label>
       <label class="f">Priority<select id="priority">${Object.entries(GBM.PRIORITY).map(([k, l]) => `<option value="${k}" ${w.priority === k ? 'selected' : ''}>${k} · ${l}</option>`).join('')}</select></label>
-      ${w.type === 'joiner' || w.type === 'executive' ? `<label class="f">Full name<input type="text" id="p_name" value="${esc(p.name)}"></label><label class="f">Job title<input type="text" id="p_title" value="${esc(p.title)}"></label><label class="f">Department<input type="text" id="p_dept" value="${esc(p.dept)}"></label>
+      ${w.type === 'birthday' ? `<label class="f">Birthday<input type="date" id="p_dob" value="${p.dob ? '2000-' + esc(p.dob) : ''}"><span class="h">Only the day and month are shown on screen, never the year or age. The announcement is scheduled for that day automatically.</span></label>` : ''}
+      ${w.type === 'joiner' || w.type === 'executive' || w.type === 'birthday' ? `<label class="f">Full name<input type="text" id="p_name" value="${esc(p.name)}"></label><label class="f">Job title<input type="text" id="p_title" value="${esc(p.title)}"></label><label class="f">Department<input type="text" id="p_dept" value="${esc(p.dept)}"></label>
         <label class="f">Photograph<input type="file" id="p_photo" accept="image/png,image/jpeg,image/webp"><span class="h">${p.photoId ? 'Photo uploaded. Choose a file to replace it.' : 'Cropped to a circle automatically.'}</span></label>` : ''}
       ${w.type === 'countdown' ? `<label class="f">Count down to<input type="datetime-local" id="countdownTo" value="${toLocalInput(w.countdownTo)}"></label>` : ''}
       ${w.category === 'government' ? `<div class="hl wide">Government content needs an official source, source URL and original publication date, and cannot play until a reviewer marks it verified.</div>` : ''}
@@ -235,7 +265,10 @@ V.create = {
     return `<div class="form"><label class="f">Layout<select id="layout"><option value="news" ${w.layout !== 'fullscreen' ? 'selected' : ''}>Branded broadcast layout (follows each screen's concept)</option><option value="fullscreen" ${w.layout === 'fullscreen' ? 'selected' : ''}>Fullscreen content</option></select></label>
       <label class="f">Introduction template<select id="i_tpl">${Object.entries(GBM.INTRO_TEMPLATES).map(([k, l]) => `<option value="${k}" ${w.intro.template === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f">Introduction length (seconds)<input type="number" id="i_dur" min="0" max="12" step=".5" value="${w.intro.duration}"></label>
-      <label class="f"><span>Introduction</span><select id="i_on"><option value="1" ${w.intro.enabled ? 'selected' : ''}>Enabled</option><option value="0" ${!w.intro.enabled ? 'selected' : ''}>Disabled</option></select></label></div>
+      <label class="f"><span>Teaser clip before this announcement</span><select id="i_on"><option value="1" ${w.intro.enabled ? 'selected' : ''}>Show teaser</option><option value="0" ${!w.intro.enabled ? 'selected' : ''}>Hide teaser</option></select></label>
+      <label class="f">Teaser title (optional)<input type="text" id="t_title" maxlength="60" value="${esc(w.intro.title || '')}" placeholder="Uses the template's wording if empty"></label>
+      <label class="f">Teaser text (optional)<input type="text" id="t_text" maxlength="90" value="${esc(w.intro.text || '')}" placeholder="For example: Big news from Cloud Solutions"></label>
+      <label class="f wide">Teaser background (optional)<input type="file" id="t_bg" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"><span class="h">${w.intro.bg ? `Using ${esc((w.intro.bg.name) || 'uploaded media')}. <a href="#" id="t_bgrm">Remove</a>` : 'An image or short video behind the teaser animation. Leave empty for the animated GBM background.'}</span></label></div>
       <p class="small muted">Preview any template in Motion Graphics. When an intro plays (every item, only on category change, or at intervals) is set in Brand &amp; System Settings.</p>`;
   },
   s4(w) {
@@ -252,19 +285,22 @@ V.create = {
       <label class="f">End (Doha)<input type="datetime-local" id="end" value="${toLocalInput(w.end)}"><span class="h">Expired items stop playing automatically, also offline.</span></label>
       <label class="f">Visibility<select id="visibility">${['internal', 'selected screens', 'public website', 'internal and public', 'social media export'].map(v => `<option ${w.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="h">New items default to internal. Public pages only ever show items marked public.</span></label>
       <div class="f wide">Target screens<div class="row" id="targets"><label class="chip"><input type="checkbox" value="all" ${w.targets.includes('all') ? 'checked' : ''}> All screens</label>${S.screens.map(s => `<label class="chip"><input type="checkbox" value="${s.id}" ${w.targets.includes(s.id) ? 'checked' : ''}> ${esc(s.name)}</label>`).join('')}</div></div>
-      <div class="f wide">Add to playlists<div class="row" id="pls">${S.playlists.map(p => `<label class="chip"><input type="checkbox" value="${p.id}" ${w._playlists.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div></div></div>`;
+      <div class="f wide">Add to timelines<div class="row" id="pls">${myTimelines().map(p => `<label class="chip"><input type="checkbox" value="${p.id}" ${w._playlists.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div></div></div>`;
   },
   s6(w) {
     return `<div class="grid split"><div><div id="pvwrap"></div><div class="row" style="margin-top:12px"><button class="btn ghost sm" id="pvRefresh">Refresh preview</button>${['network', 'studio', 'minimal'].map(c => `<button class="btn sm ghost" data-pvc="${c}">${c}</button>`).join('')}</div></div>
-      <div class="card" style="box-shadow:0 0 0 1px var(--line)"><h2>Ready to publish</h2><table class="small">${[['Headline', w.title], ['Category', C[w.category].name], ['Intro', w.intro.enabled ? GBM.INTRO_TEMPLATES[w.intro.template] : 'Off'], ['Slot', GBM.fmtDur(GBM.itemSeconds(w))], ['Starts', w.start ? fmtDT(w.start) : 'Immediately'], ['Ends', w.end ? fmtDT(w.end) : 'No expiry'], ['Screens', w.targets.join(', ')], ['Playlists', w._playlists.map(id => S.playlists.find(p => p.id === id).name).join(', ') || 'None'], ['Visibility', w.visibility]].map(([k, v]) => `<tr><td class="muted">${k}</td><td>${esc(v)}</td></tr>`).join('')}</table>
+      <div class="card" style="box-shadow:0 0 0 1px var(--line)"><h2>Ready to publish</h2><table class="small">${[['Headline', w.title], ['Category', C[w.category].name], ['Intro', w.intro.enabled ? GBM.INTRO_TEMPLATES[w.intro.template] : 'Off'], ['Slot', GBM.fmtDur(GBM.itemSeconds(w))], ['Starts', w.start ? fmtDT(w.start) : 'Immediately'], ['Ends', w.end ? fmtDT(w.end) : 'No expiry'], ['Screens', w.targets.join(', ')], ['Timelines', w._playlists.map(id => (S.playlists.find(p => p.id === id) || { name: id }).name).join(', ') || 'None'], ['Visibility', w.visibility]].map(([k, v]) => `<tr><td class="muted">${k}</td><td>${esc(v)}</td></tr>`).join('')}</table>
       ${!w.title ? '<p class="small" style="color:var(--red)">Add a headline before publishing.</p>' : ''}
-      <div class="row" style="margin-top:14px"><button class="btn ghost" id="wSubmit">Submit for approval</button><button class="btn" id="wPublish" ${w.title ? '' : 'disabled'}>${w.start && Date.parse(w.start) > Date.now() ? 'Schedule' : 'Publish now'}</button></div></div></div>`;
+      <div class="row" style="margin-top:14px"><button class="btn ${can('content.approve') ? 'ghost' : ''}" id="wSubmit">Submit for approval</button>${can('content.approve') ? `<button class="btn" id="wPublish" ${w.title ? '' : 'disabled'}>${w.start && Date.parse(w.start) > Date.now() ? 'Approve and schedule' : SERVER ? 'Approve' : 'Publish now'}</button>` : ''}</div>
+      ${SERVER ? '<p class="small muted">Approved items reach TVs when their timeline is published.</p>' : ''}</div></div>`;
   },
   read() {
     const w = ui.wiz; const v = id => { const e = document.getElementById(id); return e ? e.value : undefined; };
     ['title', 'subtitle', 'titleAr', 'subtitleAr', 'description', 'department', 'source', 'qr', 'priority', 'layout', 'visibility', 'fit'].forEach(k => { const x = v(k); if (x !== undefined) w[k] = x; });
     if (v('category') !== undefined && v('category') !== w.category) { w.category = v('category'); const t = C[w.category].intro; w.intro = { enabled: t !== 'none', template: t, duration: GBM.INTRO_DEFAULT_SEC[t] }; }
     if (v('p_name') !== undefined) { w.person = Object.assign(w.person || {}, { name: v('p_name'), title: v('p_title'), dept: v('p_dept') }); w.person.initials = (w.person.name || '').split(/\s+/).map(s => s[0] || '').join('').slice(0, 2).toUpperCase(); if (w.type === 'joiner' && w.person.name && !w.subtitle) w.subtitle = `${w.person.name} · ${w.person.title}`; }
+    if (v('p_dob') !== undefined && w.person) { const d = v('p_dob'); const md = d ? d.slice(5, 10) : ''; if (md && md !== w.person.dob) { w.person.dob = md; const [mm, dd] = md.split('-').map(Number); const now = new Date(Date.now() + 3 * 3600e3); let y = now.getUTCFullYear(); const day = yr => new Date(Date.UTC(yr, mm - 1, dd) - 3 * 3600e3); if (day(y).getTime() + 864e5 < Date.now()) y++; w.start = day(y).toISOString(); w.end = new Date(day(y).getTime() + 864e5 - 60e3).toISOString(); } if (!md) w.person.dob = ''; if (w.type === 'birthday' && w.person.name) w.title = `Happy Birthday, ${w.person.name}`; }
+    if (v('t_title') !== undefined) { w.intro = Object.assign(w.intro || {}, { title: v('t_title').trim(), text: v('t_text').trim() }); }
     if (v('countdownTo') !== undefined) w.countdownTo = fromLocalInput(v('countdownTo'));
     if (v('i_tpl') !== undefined) { w.intro = { template: v('i_tpl'), duration: +v('i_dur') || 0, enabled: v('i_on') === '1' && v('i_tpl') !== 'none' }; }
     if (v('duration') !== undefined) { w.duration = Math.max(3, +v('duration') || 10); w.lowerThird = v('lowerThird') === '1'; w.brandingOff = v('brandingOff') === '1'; w.ticker = v('tickerOn') !== '0'; w.minGapMin = +v('minGapMin') || 0; if (v('playToEnd') !== undefined) { w.playToEnd = v('playToEnd') === '1'; w.volume = +v('volume'); } }
@@ -283,7 +319,10 @@ V.create = {
     if ($('#wNext')) $('#wNext').onclick = () => { self.read(); ui.step++; render(); };
     $('#wCancel').onclick = () => { ui.wiz = null; go('list'); };
     $('#wDraft').onclick = () => { self.persist(byId(w.id) && w.status !== 'draft' ? null : 'draft'); commit('edit', `Saved “${w.title || 'Untitled'}”`); toast('Saved'); };
-    $$('[data-type]').forEach(b => b.onclick = () => { const t = TYPES.find(x => x[0] === b.dataset.type); w.type = t[0] === 'partner' || t[0] === 'seasonal' ? 'text' : t[0] === 'breaking' ? 'text' : t[0]; w.category = t[3]; const it = C[w.category].intro; w.intro = { enabled: it !== 'none', template: it, duration: GBM.INTRO_DEFAULT_SEC[it] }; if (t[0] === 'breaking') w.priority = 'P1'; if (t[0] === 'seasonal') w.layout = 'fullscreen'; if (t[0] === 'joiner') { w.title = w.title || 'Welcome to the GBM family'; w.end = new Date(Date.now() + 14 * 864e5).toISOString(); } if (t[0] === 'visitor') { w.title = 'GBM Qatar welcomes'; w.end = new Date(Date.now() + 864e5).toISOString(); } if (t[0] === 'countdown') w.countdownTo = w.countdownTo || new Date(Date.now() + 30 * 864e5).toISOString(); ui.step = 1; render(); });
+    $$('[data-type]').forEach(b => b.onclick = () => { const t = TYPES.find(x => x[0] === b.dataset.type); w.type = t[0] === 'partner' || t[0] === 'seasonal' ? 'text' : t[0] === 'breaking' ? 'text' : t[0]; w.category = t[3]; const it = C[w.category].intro; w.intro = { enabled: it !== 'none', template: it, duration: GBM.INTRO_DEFAULT_SEC[it] }; if (t[0] === 'breaking') w.priority = 'P1'; if (t[0] === 'seasonal') w.layout = 'fullscreen'; if (t[0] === 'birthday') { w.title = w.title || 'Happy Birthday'; w.description = w.description || 'Wishing you a wonderful birthday and a fantastic year ahead.'; w.person = w.person || { name: '', title: '', dept: '' }; w._playlists = myTimelines().filter(p => /hr|lounge|main/i.test(p.id + p.name)).map(p => p.id); }
+      if (t[0] === 'joiner') { w.title = w.title || 'Welcome to the GBM family'; w.end = new Date(Date.now() + 14 * 864e5).toISOString(); } if (t[0] === 'visitor') { w.title = 'GBM Qatar welcomes'; w.end = new Date(Date.now() + 864e5).toISOString(); } if (t[0] === 'countdown') w.countdownTo = w.countdownTo || new Date(Date.now() + 30 * 864e5).toISOString(); ui.step = 1; render(); });
+    const tb = $('#t_bg'); if (tb) tb.onchange = async () => { const f = tb.files[0]; if (!f) return; self.read(); if (!/^(image\/(png|jpeg|webp)|video\/(mp4|webm))$/.test(f.type)) return toast('Use a PNG, JPG, WebP, MP4 or WebM file'); if (f.size > 60 * 1048576) return toast('Keep teaser backgrounds under 60 MB'); const id = await GBM.mediaPut(f); w.intro.bg = { id, name: f.name, kind: f.type.startsWith('video') ? 'video' : 'image' }; toast('Teaser background added'); render(); };
+    if ($('#t_bgrm')) $('#t_bgrm').onclick = e => { e.preventDefault(); self.read(); delete w.intro.bg; render(); };
     const pp = $('#p_photo'); if (pp) pp.onchange = async () => { const f = pp.files[0]; if (!f) return; self.read(); w.person = w.person || {}; w.person.photoId = await GBM.mediaPut(f); toast('Photo uploaded'); };
     const drop = $('#drop'); if (drop) {
       const fi = $('#file'); drop.onclick = () => fi.click(); drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') fi.click(); };
@@ -299,7 +338,7 @@ V.create = {
       if (!byId(w.id)) { w.status = w.status || 'draft'; } pv();
       $('#pvRefresh').onclick = () => pv(); $$('[data-pvc]').forEach(b => b.onclick = () => pv(b.dataset.pvc));
       $('#wSubmit').onclick = () => { self.persist('pending'); commit('edit', `Submitted “${w.title}” for approval`); toast('Submitted for approval'); ui.wiz = null; ui.filter = 'pending'; go('list'); };
-      $('#wPublish').onclick = () => { self.persist('approved'); const a = byId(w.id); a.publishedAt = new Date().toISOString(); commit('edit', `Published “${w.title}”`); toast(a.start && Date.parse(a.start) > Date.now() ? 'Scheduled' : 'Published to the selected screens'); ui.wiz = null; go('timeline'); };
+      if ($('#wPublish')) $('#wPublish').onclick = () => { self.persist('approved'); const a = byId(w.id); a.publishedAt = new Date().toISOString(); commit('edit', `Approved “${w.title}”`); toast(SERVER ? 'Approved. Press Publish on the timeline to send it to TVs.' : a.start && Date.parse(a.start) > Date.now() ? 'Scheduled' : 'Published to the selected screens'); if (w._playlists && w._playlists[0]) ui.pl = w._playlists[0]; ui.wiz = null; go('timeline'); };
     }
   }
 };
@@ -315,7 +354,7 @@ async function handleFiles(files) {
     msg.textContent = `Uploading ${f.name}…`;
     const kind = f.type.startsWith('video') ? 'video' : 'image'; const url = URL.createObjectURL(f);
     const meta = await new Promise(r => { if (kind === 'image') { const i = new Image(); i.onload = () => r({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => r({ w: 0, h: 0 }); i.src = url; } else { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => r({ w: v.videoWidth, h: v.videoHeight, dur: v.duration }); v.onerror = () => r({ w: 0, h: 0 }); v.src = url; } });
-    const id = await GBM.mediaPut(f);
+    let id; try { id = await GBM.mediaPut(f); } catch (e) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)}: ${esc(e.message)}</span>`; continue; }
     const m = { id, kind, name: f.name, size: f.size, type: f.type, w: meta.w, h: meta.h, dur: meta.dur, at: new Date().toISOString() };
     S.media.push(m); w.media = m; if (['text', 'image', 'video'].includes(w.type)) w.type = kind;
     if (kind === 'video' && meta.dur) { w.playToEnd = true; w.duration = Math.ceil(meta.dur); }
@@ -329,39 +368,53 @@ async function handleFiles(files) {
 /* ----- timeline ----- */
 V.timeline = {
   html() {
-    const pl = S.playlists.find(p => p.id === ui.pl) || S.playlists[0]; ui.pl = pl.id;
+    const pls = myTimelines(); const pl = pls.find(p => p.id === ui.pl) || pls[0];
+    if (!pl) return '<div class="card"><div class="empty">No timelines are assigned to you yet. Ask a Super Admin to assign one under Users &amp; Roles.</div></div>';
+    ui.pl = pl.id; const hr = !can('content.edit');
     const on = online(); const playing = new Set(S.screens.filter(s => s.playlist === pl.id && on[s.id]).map(s => on[s.id].ann));
     const z = ui.zoom; let acc = 0;
     const blocks = pl.items.map((id, i) => {
       const a = byId(id); if (!a) return '';
       const why = GBM.whyNot(a, Date.now()); const secs = GBM.itemSeconds(a); const intro = a.intro && a.intro.enabled ? a.intro.duration : 0;
-      const c = C[a.category]; acc += why ? 0 : secs;
-      return `<div class="blk ${ui.sel.has(i) ? 'sel' : ''} ${a.hidden ? 'hid' : ''} ${why && !a.hidden ? 'inel' : ''} ${playing.has(a.id) ? 'now' : ''}" draggable="true" data-i="${i}" style="width:${Math.max(110, secs * z)}px" title="${esc(a.title)}${why ? ' — not playing: ' + why : ''}">
+      const c = C[a.category]; acc += why ? 0 : secs; const lock = hr && !HRC.includes(a.category);
+      return `<div class="blk${lock ? ' lock' : ''} ${ui.sel.has(i) ? 'sel' : ''} ${a.hidden ? 'hid' : ''} ${why && !a.hidden ? 'inel' : ''} ${playing.has(a.id) ? 'now' : ''}" draggable="${lock ? 'false' : 'true'}" data-i="${i}" style="width:${Math.max(110, secs * z)}px" title="${esc(a.title)}${why ? ' — not playing: ' + why : ''}">
         <div class="cb" style="background-color:${c.color};border-bottom:2px solid ${c.accent}"></div>
         <div class="in">${intro ? `<div class="intro" style="width:${Math.max(16, intro * z)}px">INTRO ${intro}s</div>` : ''}<div class="bd"><b>${esc(a.title)}</b><span class="t">${String(i + 1).padStart(2, '0')} · ${a.duration}s${a.playToEnd ? ' · to end' : ''}</span><span class="small muted">${why ? esc(why) : esc(c.name)}</span></div></div>
-        ${playing.has(a.id) ? '<span class="nowtag">ON AIR</span>' : ''}<div class="rs" data-rs="${i}" title="Drag to change duration"></div></div>`;
+        ${lock ? '' : `<div class="mv" role="group" aria-label="Move ${esc(a.title)}"><button data-mv="first" data-mi="${i}" title="Move to first" ${i === 0 ? 'disabled' : ''}>&#x21E4;</button><button data-mv="-1" data-mi="${i}" title="Move earlier" ${i === 0 ? 'disabled' : ''}>&#x25C0;</button><span>${i + 1}/${pl.items.length}</span><button data-mv="1" data-mi="${i}" title="Move later" ${i === pl.items.length - 1 ? 'disabled' : ''}>&#x25B6;</button><button data-mv="last" data-mi="${i}" title="Move to last" ${i === pl.items.length - 1 ? 'disabled' : ''}>&#x21E5;</button></div>`}
+        ${playing.has(a.id) ? '<span class="nowtag">ON AIR</span>' : ''}${lock ? '' : `<div class="rs" data-rs="${i}" title="Drag to change duration"></div>`}</div>`;
     }).join('');
     const total = playlistSecs(pl, true), all = playlistSecs(pl, false);
     const ticks = []; for (let s = 0; s <= all + 30; s += 30) ticks.push(`<span style="position:absolute;left:${s * z}px">${GBM.fmtDur(s)}</span>`);
-    return `<div class="card"><div class="tl-head"><select id="plSel" style="width:auto">${S.playlists.map(p => `<option value="${p.id}" ${p.id === pl.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+    return `<div class="card"><div class="tl-head"><select id="plSel" style="width:auto" aria-label="Timeline">${pls.map(p => `<option value="${p.id}" ${p.id === pl.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+      ${hr ? `<span class="chip">${esc(audLabel(pl.audience))}</span>` : `<label class="small muted row" style="gap:6px">Audience <select id="plAud" style="width:auto">${AUD.map(([k, l]) => `<option value="${k}" ${pl.audience === k ? 'selected' : ''}>${l}</option>`).join('')}${pl.audience && !AUD.some(a => a[0] === pl.audience) ? `<option selected>${esc(pl.audience)}</option>` : ''}</select></label><button class="btn sm ghost" id="tNew">New timeline</button>`}
       <span class="chip ok">Loop ${GBM.fmtDur(total)} on air</span><span class="chip">${pl.items.length} items · ${GBM.fmtDur(all)} if all were eligible</span>
-      <span class="small muted">Screens: ${S.screens.filter(s => s.playlist === pl.id).map(s => esc(s.name)).join(', ') || 'none'}</span><div style="flex:1"></div>
+      <span class="small muted">${SERVER ? 'TVs' : 'Screens'}: ${S.screens.filter(s => s.playlist === pl.id).map(s => esc(s.name)).join(', ') || 'none'}</span><div style="flex:1"></div>
       <label class="small muted row">Zoom <input type="range" id="zoom" min="2" max="14" value="${z}"></label></div>
       <div class="row" style="margin-bottom:12px">
         <button class="btn sm ghost" id="tUndo" ${ui.undo.length ? '' : 'disabled'}>Undo</button><button class="btn sm ghost" id="tRedo" ${ui.redo.length ? '' : 'disabled'}>Redo</button>
-        <button class="btn sm ghost" data-t="copy">Copy</button><button class="btn sm ghost" data-t="paste" ${ui.clip.length ? '' : 'disabled'}>Paste</button><button class="btn sm ghost" data-t="dup">Duplicate</button>
-        <button class="btn sm ghost" data-t="hide">Hide / unhide</button><button class="btn sm ghost" data-t="remove">Remove from playlist</button>
-        <button class="btn sm ghost" id="tAdd">Add item</button><button class="btn sm ghost" id="tSaveAs">Save as new playlist</button><button class="btn sm" id="tPreview">Preview playlist</button></div>
+        ${hr ? '' : `<button class="btn sm ghost" data-t="copy">Copy</button><button class="btn sm ghost" data-t="paste" ${ui.clip.length ? '' : 'disabled'}>Paste</button><button class="btn sm ghost" data-t="dup">Duplicate</button>
+        <button class="btn sm ghost" data-t="hide">Hide / unhide</button>`}<button class="btn sm ghost" data-t="remove">Remove from timeline</button>
+        <button class="btn sm ghost" id="tAdd">Add item</button>${hr ? '' : '<button class="btn sm ghost" id="tSaveAs">Copy as new timeline</button>'}${!hr && S.playlists.length > 1 && pl.id !== 'main' ? '<button class="btn sm ghost" id="tDel" style="color:var(--red)">Delete timeline</button>' : ''}<button class="btn sm" id="tPreview">Preview timeline</button></div>
       <div class="tl"><div style="min-width:${all * z + 200}px"><div class="tl-ruler">${ticks.join('')}</div><div class="tl-track" id="track">${blocks}</div></div></div>
-      <div class="legend" style="margin-top:12px"><span>Drag blocks to reorder · drag a block's right edge to change its duration · click to select, Shift-click for several · Delete key removes · Ctrl+Z / Ctrl+Y</span></div>
-      <div class="legend" style="margin-top:8px"><span><span class="sw" style="background:repeating-linear-gradient(135deg,rgba(63,193,224,.5) 0 3px,transparent 3px 6px)"></span> intro</span><span>dashed amber = in the playlist but not eligible now (scheduled, expired, draft…)</span><span>striped = hidden</span></div></div>
+      <div class="legend" style="margin-top:12px"><span>Use ◀ ▶ on a block to move it one place, ⇤ ⇥ to send it first or last, or drag blocks · select a block and press ← → (Alt+← → for first/last) · drag a block's right edge to change its duration · click to select, Shift-click for several · Delete key removes · Ctrl+Z / Ctrl+Y</span></div>
+      <div class="legend" style="margin-top:8px"><span><span class="sw" style="background:repeating-linear-gradient(135deg,rgba(63,193,224,.5) 0 3px,transparent 3px 6px)"></span> intro</span><span>dashed amber = in the timeline but not eligible now (scheduled, expired, draft…)</span><span>striped = hidden</span>${hr ? '<span>greyed = not yours to move</span>' : ''}</div></div>
+      ${publishCard(pl)}
       <div class="card" style="margin-top:16px"><h2>Running order</h2><div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Content</th><th>Intro</th><th>Display</th><th>Starts at (loop)</th><th>State</th></tr></thead><tbody>${(() => { let t = 0; return pl.items.map((id, i) => { const a = byId(id); if (!a) return ''; const why = GBM.whyNot(a, Date.now()); const st = why ? '—' : GBM.fmtDur(t); if (!why) t += GBM.itemSeconds(a); return `<tr><td>${String(i + 1).padStart(2, '0')}</td><td>${esc(a.title)}</td><td>${a.intro.enabled ? a.intro.duration + ' s' : '—'}</td><td>${a.playToEnd ? 'to end' : a.duration + ' s'}</td><td>${st}</td><td>${chip(statusOf(a))}</td></tr>`; }).join(''); })()}</tbody></table></div></div>`;
   },
   snap() { const pl = S.playlists.find(p => p.id === ui.pl); ui.undo.push(JSON.stringify({ items: pl.items, anns: S.announcements.map(a => [a.id, a.duration, a.hidden]) })); ui.undo = ui.undo.slice(-50); ui.redo = []; },
   restore(j) { const d = JSON.parse(j); const pl = S.playlists.find(p => p.id === ui.pl); pl.items = d.items; d.anns.forEach(([id, du, h]) => { const a = byId(id); if (a) { a.duration = du; a.hidden = h; } }); },
   cur() { const pl = S.playlists.find(p => p.id === ui.pl); return JSON.stringify({ items: pl.items, anns: S.announcements.map(a => [a.id, a.duration, a.hidden]) }); },
   after() {
-    const self = this; const pl = S.playlists.find(p => p.id === ui.pl);
+    const self = this; const pl = S.playlists.find(p => p.id === ui.pl); if (!pl || !$('#plSel')) return; const hr = !can('content.edit');
+    if ($('#tPublish')) $('#tPublish').onclick = () => publishTimeline(pl);
+    if ($('#plAud')) $('#plAud').onchange = e => { pl.audience = e.target.value; commit('edit', `Set the audience of “${pl.name}” to ${audLabel(pl.audience)}`); };
+    if ($('#tNew')) $('#tNew').onclick = () => {
+      modal(`<h2>New timeline</h2><p class="muted small">A timeline is the running order one group of TVs plays. Assign it to TV accounts under Users &amp; Roles.</p><label>Name<input type="text" id="ntn" maxlength="60" placeholder="e.g. Finance floor"></label><label>Audience<select id="nta">${AUD.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+        <label><input type="checkbox" id="ntc" checked style="display:inline;width:auto;margin-right:6px">Start with the opening and closing slides</label><p class="small" id="ntErr" style="color:var(--red)"></p>
+        <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="ntGo">Create timeline</button></div>`);
+      $('#ntGo').onclick = () => { const name = $('#ntn').value.trim(); if (!name) return $('#ntErr').textContent = 'Give the timeline a name.'; const id = GBM.uid('tl'); S.playlists.push({ id, name, audience: $('#nta').value, items: $('#ntc').checked ? ['open', 'close'].filter(byId) : [] }); ui.pl = id; closeModal(); commit('edit', `Created the “${name}” timeline`); render(); };
+    };
+    if ($('#tDel')) $('#tDel').onclick = () => { modal(`<h2>Delete “${esc(pl.name)}”?</h2><p>The announcements stay in the library. TVs and accounts that use this timeline move to another one.${SERVER ? ' TVs keep the last published copy until the next Publish all.' : ''}</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="tdGo">Delete timeline</button></div>`); $('#tdGo').onclick = () => { S.playlists = S.playlists.filter(p => p.id !== pl.id); if (!SERVER) S.screens.forEach(sc => { if (sc.playlist === pl.id) sc.playlist = S.playlists[0].id; }); ui.pl = S.playlists[0].id; closeModal(); commit('edit', `Deleted the “${pl.name}” timeline`); render(); }; };
     $('#plSel').onchange = e => { ui.pl = e.target.value; ui.sel.clear(); ui.undo = []; ui.redo = []; render(); };
     $('#zoom').oninput = e => { ui.zoom = +e.target.value; render(); };
     let dragI = null;
@@ -374,6 +427,10 @@ V.timeline = {
       b.ondragover = e => { e.preventDefault(); $$('.blk').forEach(x => x.classList.remove('dropL')); b.classList.add('dropL'); };
       b.ondrop = e => { e.preventDefault(); if (dragI == null || dragI === i) return; self.snap(); const [x] = pl.items.splice(dragI, 1); pl.items.splice(dragI < i ? i - 1 : i, 0, x); ui.sel = new Set([dragI < i ? i - 1 : i]); commit('order', `Reordered “${pl.name}”`); };
     });
+    // Arrow buttons: move a clip one place earlier/later, or straight to first/last.
+    const moveTo = (from, to) => { to = Math.max(0, Math.min(pl.items.length - 1, to)); if (to === from) return; self.snap(); const [x] = pl.items.splice(from, 1); pl.items.splice(to, 0, x); ui.sel = new Set([to]); commit('order', `Moved “${(byId(x) || {}).title || x}” to position ${to + 1} in “${pl.name}”`); };
+    self.moveTo = moveTo;
+    $$('[data-mv]').forEach(b => { b.onclick = e => { e.stopPropagation(); const i = +b.dataset.mi, m = b.dataset.mv; moveTo(i, m === 'first' ? 0 : m === 'last' ? pl.items.length - 1 : i + (+m)); }; b.onmousedown = e => e.stopPropagation(); });
     $('#track').ondragover = e => e.preventDefault();
     $('#track').ondrop = e => { if (e.target.id !== 'track' || dragI == null) return; self.snap(); const [x] = pl.items.splice(dragI, 1); pl.items.push(x); commit('order', `Reordered “${pl.name}”`); };
     $$('[data-rs]').forEach(h => h.onpointerdown = e => {
@@ -392,11 +449,12 @@ V.timeline = {
       if (t === 'paste') { const at = s.length ? s[s.length - 1] + 1 : pl.items.length; pl.items.splice(at, 0, ...ui.clip); commit('order', `Pasted ${ui.clip.length} item(s)`); }
       if (t === 'dup') { const at = s[s.length - 1] + 1; pl.items.splice(at, 0, ...s.map(i => pl.items[i])); commit('order', 'Duplicated on timeline'); }
       if (t === 'hide') { s.forEach(i => { const a = byId(pl.items[i]); a.hidden = !a.hidden; }); commit('edit', 'Toggled hidden on timeline'); }
+      if (t === 'remove' && hr && s.some(i => !HRC.includes((byId(pl.items[i]) || {}).category))) { ui.undo.pop(); return toast('You can only remove New Joiner and Birthday items'); }
       if (t === 'remove') { pl.items = pl.items.filter((_, i) => !ui.sel.has(i)); ui.sel.clear(); commit('order', `Removed ${s.length} from “${pl.name}”`); }
     });
-    $('#tAdd').onclick = () => { const opts = S.announcements.filter(a => !a.deleted && !pl.items.includes(a.id)); modal(`<h2>Add to “${esc(pl.name)}”</h2><table>${opts.map(a => `<tr><td>${esc(a.title)}<div class="small muted">${esc(C[a.category].name)}</div></td><td>${chip(statusOf(a))}</td><td style="text-align:right"><button class="btn sm" data-add="${a.id}">Add</button></td></tr>`).join('') || '<tr><td>Everything is already in this playlist.</td></tr>'}</table><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Done</button></div>`); $$('[data-add]').forEach(b => b.onclick = () => { self.snap(); const ci = pl.items.indexOf('close'); ci >= 0 ? pl.items.splice(ci, 0, b.dataset.add) : pl.items.push(b.dataset.add); b.disabled = true; b.textContent = 'Added'; GBM.save(S, 'order'); }); };
-    $('#tSaveAs').onclick = () => { modal(`<h2>Save as new playlist</h2><label class="f">Name<input type="text" id="npn" value="${esc(pl.name)} (copy)"></label><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="npGo">Save</button></div>`); $('#npGo').onclick = () => { const id = GBM.uid('pl'); S.playlists.push({ id, name: $('#npn').value || 'New playlist', items: [...pl.items] }); ui.pl = id; closeModal(); commit('edit', 'Created playlist ' + $('#npn')?.value); render(); }; };
-    $('#tPreview').onclick = () => { modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(pl.name)}</h2><button class="btn sm ghost" data-close>Close</button></div><div style="margin-top:12px">${tv(`player.html?screen=_preview&playlist=${pl.id}&embed`)}</div><p class="small muted">Plays the whole playlist from the start, as a screen would.</p>`); };
+    $('#tAdd').onclick = () => { const opts = S.announcements.filter(a => !a.deleted && !pl.items.includes(a.id) && (!hr || HRC.includes(a.category))); modal(`<h2>Add to “${esc(pl.name)}”</h2><table>${opts.map(a => `<tr><td>${esc(a.title)}<div class="small muted">${esc(C[a.category].name)}</div></td><td>${chip(statusOf(a))}</td><td style="text-align:right"><button class="btn sm" data-add="${a.id}">Add</button></td></tr>`).join('') || '<tr><td>Everything you can add is already in this timeline.</td></tr>'}</table><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Done</button></div>`); $$('[data-add]').forEach(b => b.onclick = () => { self.snap(); const ci = pl.items.indexOf('close'); ci >= 0 ? pl.items.splice(ci, 0, b.dataset.add) : pl.items.push(b.dataset.add); b.disabled = true; b.textContent = 'Added'; GBM.save(S, 'order'); }); };
+    if ($('#tSaveAs')) $('#tSaveAs').onclick = () => { modal(`<h2>Copy as new timeline</h2><label class="f">Name<input type="text" id="npn" value="${esc(pl.name)} (copy)"></label><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="npGo">Save</button></div>`); $('#npGo').onclick = () => { const id = GBM.uid('pl'); const nm = $('#npn').value || 'New timeline'; S.playlists.push({ id, name: nm, audience: pl.audience, items: [...pl.items] }); ui.pl = id; closeModal(); commit('edit', `Created the “${nm}” timeline`); render(); }; };
+    $('#tPreview').onclick = () => { modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(pl.name)}</h2><button class="btn sm ghost" data-close>Close</button></div><div style="margin-top:12px">${tv(`player.html?screen=_preview&playlist=${pl.id}&embed`)}</div><p class="small muted">Plays the whole timeline from the start, as a TV would${SERVER ? ', including changes not yet published' : ''}.</p>`); };
   },
   key(e) {
     if (view !== 'timeline' || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
@@ -405,10 +463,21 @@ V.timeline = {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') $('[data-t=copy]').click();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && ui.clip.length) $('[data-t=paste]').click();
     if ((e.key === 'Delete' || e.key === 'Backspace') && ui.sel.size) $('[data-t=remove]').click();
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && ui.sel.size === 1 && this.moveTo) { e.preventDefault(); const i = [...ui.sel][0], pl = S.playlists.find(p => p.id === ui.pl); this.moveTo(i, e.altKey ? (e.key === 'ArrowLeft' ? 0 : pl.items.length - 1) : i + (e.key === 'ArrowLeft' ? -1 : 1)); }
   },
-  tick() { if (!document.querySelector('.blk.dragging') && !document.querySelector('[data-rs]:active')) { const y = scrollY, x = $('.tl') && $('.tl').scrollLeft; $('#view').innerHTML = this.html(); this.after(); scrollTo(0, y); if ($('.tl')) $('.tl').scrollLeft = x; } }
+  tick() { if (!$('#modal').classList.contains('on') && !document.querySelector('.blk.dragging') && !document.querySelector('[data-rs]:active') && !(document.activeElement && document.activeElement.tagName === 'SELECT')) { const y = scrollY, x = $('.tl') && $('.tl').scrollLeft; $('#view').innerHTML = this.html(); this.after(); scrollTo(0, y); if ($('.tl')) $('.tl').scrollLeft = x; } }
 };
 document.addEventListener('keydown', e => V.timeline.key(e));
+function publishCard(pl) {
+  const tvs = S.screens.filter(s => s.playlist === pl.id);
+  if (!SERVER) return `<div class="card pubcard" style="margin-top:16px"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">Publish</h2><p class="small muted" style="margin:4px 0 0">In this preview, changes reach screens straight away. On the hosted site, TVs keep showing the last published version until someone presses Publish here.</p></div><button class="btn" disabled>Publish this timeline</button></div></div>`;
+  const p = pubInfo(pl.id) || {}; const canPub = can('publish.timeline') || can('publish.all');
+  const st = !p.at ? ['Never published', 'warn'] : p.dirty ? ['Changes not on TVs yet', 'warn'] : ['Live on TVs', 'ok'];
+  return `<div class="card pubcard" style="margin-top:16px"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">Publish “${esc(pl.name)}”</h2>
+    <p class="small muted" style="margin:6px 0 0">${chip(st)} ${p.at ? 'Last published ' + fmtDT(p.at) + ' by ' + esc(p.by) : ''}</p>
+    <p class="small muted" style="margin:4px 0 0">${tvs.length ? `Plays on ${tvs.length} TV${tvs.length === 1 ? '' : 's'}: ${tvs.map(s => esc(s.name)).join(', ')}` : 'No signed-in TV plays this timeline yet.'}</p></div>
+    ${canPub ? `<button class="btn ${p.dirty || !p.at ? '' : 'ghost'}" id="tPublish">Publish this timeline</button>` : '<span class="small muted">A Broadcast Admin or Super Admin publishes this timeline.</span>'}</div></div>`;
+}
 V.timeline.update = V.timeline.tick;
 
 /* ----- breaking news / broadcast now ----- */
@@ -487,7 +556,7 @@ V.ticker = {
 };
 
 /* ----- screens ----- */
-V.screens = {
+const LocalScreens = {
   html() {
     return `<div class="card scroll"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Office televisions</h2><button class="btn" id="addScr">Add new screen</button></div>
     <div class="row" style="margin-bottom:10px"><button class="btn ghost sm" id="shareDash">Share dashboard link</button><span class="small muted">Each screen's <b>Link &amp; QR</b> button gives the address to type into that TV's kiosk browser.</span></div>
@@ -511,8 +580,39 @@ V.screens = {
     $$('[data-sync]').forEach(x => x.onclick = () => { GBM.save(S, 'reset'); toast('Sync requested'); });
     $$('[data-rm]').forEach(x => x.onclick = () => { const s = S.screens.find(z => z.id === x.dataset.rm); modal(`<h2>Revoke ${esc(s.name)}?</h2><p>The device credential is revoked and the TV returns to its pairing screen. You can pair it again later.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="rvGo">Revoke</button></div>`); $('#rvGo').onclick = () => { S.screens = S.screens.filter(z => z.id !== s.id); closeModal(); commit('edit', `Revoked screen ${s.name}`); }; });
   },
-  after() { this.update(); $('#addScr').onclick = pairFlow; $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', baseURL() + 'index.html', 'Colleagues open this on their computer and sign in with the Google account you invited under Users & Roles.'); }, tick() { this.update(); }
+  after() { this.update(); $('#addScr').onclick = pairFlow; $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', baseURL() + 'index.html', 'Colleagues open this on their computer and sign in with their GBM LIVE account.'); }, tick() { this.update(); }
 };
+// On the server, TVs sign themselves in with a TV account; only signed-in TVs are listed, grouped by location.
+const ServerScreens = {
+  html() {
+    return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Signed-in TVs</h2><div class="row" style="gap:6px"><button class="btn ghost" id="shareDash">Dashboard link</button><button class="btn" data-tvlink>TV sign-in link &amp; QR</button></div></div>
+    <p class="small muted">A TV appears here once someone signs it in at <code>${esc(location.origin)}/player</code> with a TV account. It plays the published version of its timeline. On the TV, press M on the keyboard or remote to switch timeline or sign out.</p><div id="scrRows"></div></div>`;
+  },
+  update() {
+    const el = $('#scrRows'); if (!el) return;
+    if (el.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+    if (!S.screens.length) { el.innerHTML = '<div class="empty">No TVs are signed in right now.</div>'; return; }
+    const groups = {}; S.screens.forEach(s => { const k = s.location || 'No location set'; (groups[k] = groups[k] || []).push(s); });
+    el.innerHTML = Object.keys(groups).sort().map(loc => `<h3 class="tvloc">${esc(loc)} <span class="small muted">· ${groups[loc].length} TV${groups[loc].length === 1 ? '' : 's'}</span></h3><div class="scroll"><table class="stack"><thead><tr><th>TV</th><th>Status</th><th>Now playing</th><th>Timeline</th><th>Look</th><th>Language</th><th></th></tr></thead><tbody>${groups[loc].sort((a, b) => a.name.localeCompare(b.name)).map(s => {
+      const tls = S.playlists.filter(p => !s.allowed || s.allowed.includes(p.id)); const pub = pubInfo(s.playlist);
+      return `<tr><td><b>${esc(s.name)}</b><div class="small muted">Signed in as ${esc(s.userName || s.username || '')}${s.signedInAt ? ' · since ' + fmtDT(s.signedInAt) : ''}</div></td>
+      <td>${s.online ? '<span class="chip ok"><span class="dot on"></span>Online</span>' : '<span class="chip bad">Offline</span>'}<div class="small muted">${!s.online && s.lastSeen ? 'last seen ' + fmtDT(new Date(s.lastSeen).toISOString()) : ''}</div></td>
+      <td class="small">${s.online && s.now ? esc(s.now) : '—'}</td>
+      <td><select data-tvt="${esc(s.id)}" aria-label="Timeline for ${esc(s.name)}">${tls.map(p => `<option value="${esc(p.id)}" ${p.id === s.playlist ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>${pub && pub.dirty ? '<div class="small" style="color:#F2C14E">Has unpublished changes</div>' : ''}</td>
+      <td><select data-tvc="${esc(s.id)}" aria-label="Look">${['network', 'studio', 'minimal'].map(c => `<option ${c === s.concept ? 'selected' : ''}>${c}</option>`).join('')}</select></td>
+      <td><select data-tvl="${esc(s.id)}" aria-label="Language">${[['en', 'English'], ['ar', 'Arabic'], ['bi', 'Bilingual']].map(([k, l]) => `<option value="${k}" ${k === s.lang ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><div class="row" style="gap:4px"><button class="btn sm" data-gotl="${esc(s.playlist)}">Go to timeline</button><button class="btn sm ghost" data-watch="${esc(s.id)}">Watch</button><button class="btn sm ghost" data-tvout="${esc(s.id)}" style="color:var(--red)">Sign out</button></div></td></tr>`; }).join('')}</tbody></table></div>`).join('');
+    const upd = (id, body) => R.tvUpdate(id, body).then(r => toast(r.ok ? 'TV updated' : (r.data.error || 'Could not update the TV')));
+    $$('[data-tvt]').forEach(x => x.onchange = () => upd(x.dataset.tvt, { timeline: x.value }));
+    $$('[data-tvc]').forEach(x => x.onchange = () => upd(x.dataset.tvc, { concept: x.value }));
+    $$('[data-tvl]').forEach(x => x.onchange = () => upd(x.dataset.tvl, { lang: x.value }));
+    $$('[data-gotl]').forEach(b => b.onclick = () => { ui.pl = b.dataset.gotl; go('timeline'); });
+    $$('[data-watch]').forEach(b => b.onclick = () => { const s = S.screens.find(z => z.id === b.dataset.watch); modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(s.name)}</h2><button class="btn sm ghost" data-close>Close</button></div><div style="margin-top:12px">${tv('player.html?screen=' + encodeURIComponent(s.id) + '&embed&live')}</div><p class="small muted">What this TV plays: the published version of its timeline.</p>`); });
+    $$('[data-tvout]').forEach(b => b.onclick = () => { const s = S.screens.find(z => z.id === b.dataset.tvout); modal(`<h2>Sign out ${esc(s.name)}?</h2><p>The TV stops broadcasting and shows its sign-in screen. Someone has to sign it in again with a TV account.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="soGo">Sign out TV</button></div>`); $('#soGo').onclick = async () => { const r = await R.api('POST', '/tvs/' + encodeURIComponent(s.id) + '/signout'); closeModal(); if (!r.ok) return toast(r.data.error || 'Could not sign out the TV'); await R.refreshTvs(); toast('TV signed out'); }; });
+  },
+  after() { this.update(); $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', location.origin + '/', 'Colleagues open this on their computer and sign in with the username and password a Super Admin gave them.'); }, tick() { this.update(); }
+};
+V.screens = SERVER ? ServerScreens : LocalScreens;
 const baseURL = () => location.href.split(/[?#]/)[0].replace(/[^/]*$/, '');
 function qrSVG(url) { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) { return ''; } }
 function shareScreen(sc) {
@@ -528,7 +628,7 @@ function shareLink(title, url, help) {
     <div class="grid" style="grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:center;margin-top:12px">
       <div style="background:#fff;border-radius:10px;padding:8px;width:200px">${qr || '<div class="small" style="color:#333;padding:20px">QR code needs internet access</div>'}</div>
       <div><label class="small muted">Address</label><div class="row"><input type="text" id="shUrl" readonly value="${esc(url)}"><button class="btn" id="shCopy">Copy</button></div>
-      <p class="small">${help}</p><p class="small muted">Anyone with a player link can watch that screen. Keep TV links inside GBM until the server version adds device pairing.</p></div></div>`);
+      <p class="small">${help}</p><p class="small muted">${SERVER ? 'The link alone shows nothing private: a TV must sign in with a GBM LIVE account before it plays anything.' : 'In this preview anyone with a player link can watch that screen. On the hosted site, TVs must sign in first.'}</p></div></div>`);
   $('#shCopy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { $('#shUrl').select(); toast('Press Ctrl+C to copy'); } };
 }
 function pairFlow() {
@@ -548,14 +648,15 @@ function pairFlow() {
 }
 
 /* ----- simulator ----- */
+const simList = () => SERVER ? S.playlists.map(p => ({ id: p.id, name: p.name, playlist: p.id })) : S.screens;
 V.sim = {
   html() {
     const at = ui.simAt || new Date(Date.now() + 864e5).toISOString();
-    return `<div class="card"><div class="form"><label class="f">Date and time (Doha)<input type="datetime-local" id="simAt" value="${toLocalInput(at)}"></label><label class="f">Screen<select id="simScr">${S.screens.map(s => `<option value="${s.id}" ${s.id === ui.simScreen ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label></div><div id="simOut" style="margin-top:16px"></div></div>`;
+    return `<div class="card"><div class="form"><label class="f">Date and time (Doha)<input type="datetime-local" id="simAt" value="${toLocalInput(at)}"></label><label class="f">${SERVER ? 'Timeline' : 'Screen'}<select id="simScr">${simList().map(s => `<option value="${s.id}" ${s.id === ui.simScreen ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label></div><div id="simOut" style="margin-top:16px"></div></div>`;
   },
   after() {
     const run = () => {
-      ui.simAt = fromLocalInput($('#simAt').value); ui.simScreen = $('#simScr').value; const t = Date.parse(ui.simAt); const sc = S.screens.find(s => s.id === ui.simScreen); const pl = S.playlists.find(p => p.id === sc.playlist);
+      ui.simAt = fromLocalInput($('#simAt').value); ui.simScreen = $('#simScr').value; const t = Date.parse(ui.simAt); const sc = simList().find(s => s.id === ui.simScreen) || simList()[0]; const pl = S.playlists.find(p => p.id === sc.playlist);
       const el = GBM.eligible(S, sc.playlist, t, sc.id); const o = GBM.activeOverride(S, sc.id, t);
       const out = pl.items.map(byId).filter(Boolean).filter(a => GBM.whyNot(a, t, sc.id));
       $('#simOut').innerHTML = `${o ? `<div class="hl" style="background:rgba(215,38,61,.12)">A ${o.priority} override is active at this time: “${esc(o.title)}”.</div>` : ''}
@@ -570,11 +671,29 @@ V.sim = {
 /* ----- motion graphics gallery ----- */
 V.motion = {
   html() {
-    return `<div class="grid split"><div class="card"><h2>${esc(GBM.INTRO_TEMPLATES[ui.motion])}</h2>${tv(`player.html?intro=${ui.motion}&embed`)}<p class="small muted">Real-time rendering at 1920×1080. In production, the complex cinematic templates are also pre-rendered to MP4 (Remotion) for the most reliable Android TV playback, with these real-time versions as the on-device fallback.</p></div>
-      <div class="card"><h2>Introduction templates</h2><div class="grid" style="gap:8px">${Object.entries(GBM.INTRO_TEMPLATES).filter(([k]) => k !== 'none').map(([k, l]) => `<button class="btn ${k === ui.motion ? '' : 'ghost'}" data-mo="${k}" style="justify-content:space-between">${l}<span class="small">${GBM.INTRO_DEFAULT_SEC[k]}s</span></button>`).join('')}</div>
-      <p class="small muted">Each announcement chooses its template, length and on/off in the editor. Categories set the default.</p></div></div>`;
+    const m = (S.settings.motion || {})[ui.motion] || {};
+    return `<div class="grid split"><div class="card"><h2>${esc(GBM.INTRO_TEMPLATES[ui.motion])}</h2><div id="moTv">${tv(`player.html?intro=${ui.motion}&embed&t=${Date.now()}`)}</div><p class="small muted">Real-time rendering at 1920×1080. Changes you save here play on every screen the next time this teaser runs.</p>
+      <h2 style="margin-top:16px">Customise this teaser</h2>
+      <div class="form">
+        <label class="f">Title<input type="text" id="moTitle" maxlength="60" value="${esc(m.title || '')}" placeholder="Template wording if empty"></label>
+        <label class="f">Text<input type="text" id="moText" maxlength="90" value="${esc(m.text || '')}" placeholder="Optional second line"></label>
+        <label class="f">Length (seconds)<input type="number" id="moDur" min="2" max="12" step=".5" value="${m.duration || GBM.INTRO_DEFAULT_SEC[ui.motion]}"></label>
+        <label class="f wide">Background media<input type="file" id="moBg" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"><span class="h">${m.bg ? `Using ${esc(m.bg.name)}. <a href="#" id="moBgRm">Remove background</a>` : 'Upload an image or short video to play behind the animation. Leave empty for the animated GBM background.'}</span></label>
+      </div>
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn ghost" id="moReset">Reset to default</button><button class="btn" id="moSave">Save teaser</button></div>
+      <p class="small muted">An announcement's own teaser title, text or background, set in its editor, takes priority over these.</p></div>
+      <div class="card"><h2>Teaser templates</h2><div class="grid" style="gap:8px">${Object.entries(GBM.INTRO_TEMPLATES).filter(([k]) => k !== 'none').map(([k, l]) => { const c = (S.settings.motion || {})[k]; return `<button class="btn ${k === ui.motion ? '' : 'ghost'}" data-mo="${k}" style="justify-content:space-between">${l}<span class="small">${c ? 'customised · ' : ''}${(c && c.duration) || GBM.INTRO_DEFAULT_SEC[k]}s</span></button>`; }).join('')}</div>
+      <p class="small muted">Each announcement can show or hide its teaser in the editor. Categories set which template is used by default.</p></div></div>`;
   },
-  after() { $$('[data-mo]').forEach(b => b.onclick = () => { ui.motion = b.dataset.mo; render(); }); }
+  after() {
+    $$('[data-mo]').forEach(b => b.onclick = () => { ui.motion = b.dataset.mo; render(); });
+    if (!can('content.edit')) { $$('#moSave,#moReset,#moBg,#moTitle,#moText,#moDur').forEach(x => x.disabled = true); return; }
+    const cur = () => { S.settings.motion = S.settings.motion || {}; return S.settings.motion[ui.motion] = S.settings.motion[ui.motion] || {}; };
+    $('#moBg').onchange = async () => { const f = $('#moBg').files[0]; if (!f) return; if (!/^(image\/(png|jpeg|webp)|video\/(mp4|webm))$/.test(f.type)) return toast('Use a PNG, JPG, WebP, MP4 or WebM file'); if (f.size > 60 * 1048576) return toast('Keep backgrounds under 60 MB'); const id = await GBM.mediaPut(f); cur().bg = { id, name: f.name, kind: f.type.startsWith('video') ? 'video' : 'image' }; commit('edit', `Uploaded a background for the ${GBM.INTRO_TEMPLATES[ui.motion]} teaser`); render(); };
+    if ($('#moBgRm')) $('#moBgRm').onclick = e => { e.preventDefault(); delete cur().bg; commit('edit', `Removed the ${GBM.INTRO_TEMPLATES[ui.motion]} teaser background`); render(); };
+    $('#moSave').onclick = () => { const c = cur(); c.title = $('#moTitle').value.trim(); c.text = $('#moText').value.trim(); c.duration = Math.min(12, Math.max(2, +$('#moDur').value || GBM.INTRO_DEFAULT_SEC[ui.motion])); commit('edit', `Updated the ${GBM.INTRO_TEMPLATES[ui.motion]} teaser`); toast('Teaser saved'); render(); };
+    $('#moReset').onclick = () => { if (S.settings.motion) delete S.settings.motion[ui.motion]; commit('edit', `Reset the ${GBM.INTRO_TEMPLATES[ui.motion]} teaser`); render(); };
+  }
 };
 
 /* ----- analytics ----- */
@@ -635,190 +754,237 @@ V.brand = {
 V.audit = { html() { return `<div class="card scroll"><table class="stack"><thead><tr><th>When (Doha)</th><th>Who</th><th>Action</th></tr></thead><tbody>${S.audit.map(a => `<tr><td class="small">${fmtDT(a.at)}</td><td class="small">${esc(a.who)}</td><td>${esc(a.msg)}</td></tr>`).join('') || '<tr><td colspan="3"><div class="empty">No activity yet.</div></td></tr>'}</tbody></table></div>`; } };
 
 
-/* ---------- sign-in, roles, onboarding ---------- */
-const initials = n => String(n).replace(/\(.*\)/, '').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-function showLogin() {
+/* ---------- sign-in, roles, accounts ---------- */
+const initials = n => String(n || '?').replace(/\(.*\)/, '').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const roleName = r => (A.ROLES[r] || { name: r }).name;
+function loginShell(inner) {
   let el = $('#login'); if (!el) { el = document.createElement('div'); el.id = 'login'; document.body.appendChild(el); }
-  const users = S.users.filter(u => u.active !== false);
-  el.innerHTML = `<div class="lg-card" role="dialog" aria-labelledby="lgT">
-    <div class="lg-brand"><img src="logo.svg" alt="GBM"><span>LIVE</span></div>
-    <h1 id="lgT">Sign in to GBM LIVE</h1>
-    <p class="muted">Broadcast control for GBM Qatar office screens.</p>
-    <div id="gWrap">${A.authConfig(S.settings).googleClientId ? '<div id="gBtn" class="lg-g"></div>' : `<div class="lg-note"><b>Google sign-in is not set up yet.</b> A Super Admin adds the Google client ID under Users &amp; Roles, Sign-in settings. Until then, use a demo account below.</div>`}</div>
-    <p class="small" id="gErr" role="alert" style="color:#FF8A95"></p>
-    <p class="small muted">Sign in with the Google account a GBM LIVE admin invited. There is no separate GBM LIVE password.</p>
-    <details class="lg-demo" ${A.authConfig(S.settings).googleClientId ? '' : 'open'}><summary>Use a prototype demo account</summary>
-    <div class="lg-users">${users.map(u => `<button class="lg-user" data-uid="${esc(u.id)}"><span class="av">${esc(initials(u.name))}</span><span class="t"><b>${esc(u.name)}</b><small>${esc(A.ROLES[u.role].name)} · ${esc(A.ROLES[u.role].desc)}</small></span></button>`).join('')}</div>
-    <p class="small muted">Demo accounts have no password and exist only in this browser. Each one shows what that role can and cannot do.</p></details>
-  </div>`;
+  el.innerHTML = `<div class="lg-card" role="dialog" aria-labelledby="lgT"><div class="lg-brand"><img src="logo.svg" alt="GBM"><span>LIVE</span></div>${inner}</div>`;
   el.style.display = 'flex'; document.body.classList.add('locked');
-  googleButton();
-  el.querySelectorAll('[data-uid]').forEach(b => b.onclick = () => {
-    enter(S.users.find(x => x.id === b.dataset.uid));
-  });
+  const f = el.querySelector('input'); if (f) f.focus();
+  return el;
 }
-function enter(u, how) {
-  A.signIn(u.id); u.lastSignIn = new Date().toISOString(); if (how) u.provider = how;
-  commit('edit', how === 'google' ? 'Signed in with Google' : 'Signed in (demo account)'); view = 'dashboard'; render(); afterSignIn();
+function showLogin() { return SERVER ? serverLogin() : demoLogin(); }
+function demoLogin() {
+  const users = S.users.filter(u => u.active !== false);
+  const el = loginShell(`<h1 id="lgT">Sign in to GBM LIVE</h1>
+    <p class="muted">Broadcast control for GBM Qatar office screens.</p>
+    <div class="lg-note"><b>Preview mode.</b> This copy runs without the GBM LIVE server, so there are no passwords. Pick a demo account to see what each role can do. On the hosted site, people sign in with the username and password a Super Admin gives them.</div>
+    <div class="lg-users">${users.map(u => `<button class="lg-user" data-uid="${esc(u.id)}"><span class="av">${esc(initials(u.name))}</span><span class="t"><b>${esc(u.name)}</b><small>${esc(roleName(u.role))} · ${esc((A.ROLES[u.role] || {}).desc || '')}</small></span></button>`).join('')}</div>`);
+  el.querySelectorAll('[data-uid]').forEach(b => b.onclick = () => enter(S.users.find(x => x.id === b.dataset.uid)));
 }
-function googleButton() {
-  const cfg = A.authConfig(S.settings); if (!cfg.googleClientId || !$('#gBtn')) return;
-  const err = t => { $('#gErr').textContent = t; };
-  const ready = () => {
-    try {
-      google.accounts.id.initialize({ client_id: cfg.googleClientId, ux_mode: 'popup', auto_select: false, hd: cfg.allowedDomain || undefined, callback: r => signInGoogle(r && r.credential, cfg, err) });
-      google.accounts.id.renderButton($('#gBtn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', width: 320 });
-    } catch (e) { err('Google sign-in could not start. Check the client ID and that this address is an authorised JavaScript origin.'); }
+function enter(u) { A.signIn(u.id); u.lastSignIn = new Date().toISOString(); commit('edit', 'Signed in (demo account)'); view = 'dashboard'; render(); afterSignIn(); }
+const pwHelp = 'At least 10 characters, with letters and at least one number.';
+function serverLogin() {
+  if (R.user && R.user.mustChange) {
+    const el = loginShell(`<h1 id="lgT">Choose your password</h1><p class="muted">Signed in as <b>${esc(R.user.username)}</b>. Replace the temporary password you were given with one only you know.</p>
+      <form id="pwF"><label>Temporary password<input type="password" id="pwC" autocomplete="current-password" required></label>
+      <label>New password<input type="password" id="pwN" autocomplete="new-password" required></label><label>New password again<input type="password" id="pwN2" autocomplete="new-password" required></label>
+      <p class="small muted">${pwHelp}</p><p class="small lg-err" id="lgErr" role="alert"></p><button class="btn" type="submit">Save password and continue</button> <button class="btn ghost" type="button" id="lgOut">Sign out</button></form>`);
+    el.querySelector('#lgOut').onclick = signOut;
+    el.querySelector('#pwF').onsubmit = async e => {
+      e.preventDefault(); const err = el.querySelector('#lgErr');
+      if ($('#pwN').value !== $('#pwN2').value) return err.textContent = 'The two new passwords do not match.';
+      const r = await R.api('POST', '/password', { current: $('#pwC').value, password: $('#pwN').value });
+      if (!r.ok) return err.textContent = r.data.error || 'Could not change the password.';
+      location.reload();
+    };
+    return;
+  }
+  if (R.setup && R.setup.needsSetup) {
+    const el = loginShell(`<h1 id="lgT">Set up GBM LIVE</h1><p class="muted">Create the first Super Admin account. You will create everyone else's accounts from Users &amp; Roles.</p>
+      ${R.setup.codeConfigured ? '' : `<div class="lg-note"><b>Add the setup code first.</b> In Cloudflare, open the gbm-live Worker, then Settings, Variables and Secrets. Add a secret named <code>ADMIN_SETUP_CODE</code> with a long code only you know, and deploy. Then reload this page.</div>`}
+      <form id="suF"><label>Setup code<input type="password" id="suC" autocomplete="off" required></label>
+      <label>Your name<input type="text" id="suN" required maxlength="80" placeholder="e.g. Marketing Lead"></label>
+      <label>Username<input type="text" id="suU" required autocapitalize="none" spellcheck="false" autocomplete="username" placeholder="e.g. marketing.admin"></label>
+      <label>Password<input type="password" id="suP" autocomplete="new-password" required></label><label>Password again<input type="password" id="suP2" autocomplete="new-password" required></label>
+      <p class="small muted">${pwHelp} The setup code works only once, for the first account.</p><p class="small lg-err" id="lgErr" role="alert"></p><button class="btn" type="submit">Create Super Admin</button></form>`);
+    el.querySelector('#suF').onsubmit = async e => {
+      e.preventDefault(); const err = el.querySelector('#lgErr');
+      if ($('#suP').value !== $('#suP2').value) return err.textContent = 'The two passwords do not match.';
+      const r = await R.api('POST', '/setup', { code: $('#suC').value, name: $('#suN').value, username: $('#suU').value, password: $('#suP').value });
+      if (!r.ok) return err.textContent = r.data.error || 'Setup failed.';
+      location.reload();
+    };
+    return;
+  }
+  const el = loginShell(`<h1 id="lgT">Sign in to GBM LIVE</h1><p class="muted">Broadcast control for GBM Qatar office screens.</p>
+    <form id="lgF"><label>Username<input type="text" id="lgU" required autocapitalize="none" spellcheck="false" autocomplete="username"></label>
+    <label>Password<input type="password" id="lgP" required autocomplete="current-password"></label>
+    <p class="small lg-err" id="lgErr" role="alert"></p><button class="btn" type="submit">Sign in</button></form>
+    <p class="small muted">Your username and first password come from a GBM LIVE Super Admin. Forgot your password? Ask a Super Admin to reset it.</p>`);
+  el.querySelector('#lgF').onsubmit = async e => {
+    e.preventDefault(); const err = el.querySelector('#lgErr'); err.textContent = '';
+    const r = await R.api('POST', '/login', { kind: 'dash', username: $('#lgU').value, password: $('#lgP').value });
+    if (!r.ok) return err.textContent = r.data.error || 'Could not sign in.';
+    location.reload();
   };
-  if (window.google && google.accounts && google.accounts.id) return ready();
-  const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = ready;
-  sc.onerror = () => err('Could not reach Google. Check the internet connection.'); document.head.appendChild(sc);
 }
-// Only invited, active people get in. Their role comes from Users & Roles, never from Google.
-function signInGoogle(credential, cfg, err) {
-  const p = A.decodeJwt(credential);
-  if (!p || !p.email) return err('Google did not return an account. Try again.');
-  if (p.aud !== cfg.googleClientId || (p.exp && p.exp * 1000 < Date.now())) return err('That sign-in could not be checked. Try again.');
-  if (p.email_verified === false) return err('That Google account has no verified email address.');
-  const email = p.email.toLowerCase();
-  if (cfg.allowedDomain && !email.endsWith('@' + cfg.allowedDomain)) return err(`Only @${cfg.allowedDomain} accounts can sign in.`);
-  const u = S.users.find(x => x.email.toLowerCase() === email);
-  if (!u) return err(`${email} hasn't been invited to GBM LIVE. Ask a Super Admin to add you under Users & Roles.`);
-  if (u.active === false) return err('Your GBM LIVE access has been deactivated. Contact a Super Admin.');
-  if (p.name && u.invited) u.name = p.name; if (p.picture) u.picture = p.picture; u.invited = false;
-  enter(u, 'google');
+async function signOut() {
+  if (SERVER) { await R.api('POST', '/logout?as=dash'); location.reload(); return; }
+  commit('edit', 'Signed out'); A.signOut(); closeModal(); render();
 }
-window.__gbmTestGoogle = (cred) => signInGoogle(cred, A.authConfig(S.settings), t => { $('#gErr').textContent = t; });
 function hideLogin() { const el = $('#login'); if (el) el.style.display = 'none'; document.body.classList.remove('locked'); }
 function renderMe() {
   const u = me(); if (!u) return;
-  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(A.ROLES[u.role].name)}</small></span></button>`;
-  $('#meBtn').onclick = () => modal(`<h2>${esc(u.name)}</h2><p class="muted">${esc(u.email)}</p><p><span class="chip ok">${esc(A.ROLES[u.role].name)}</span></p><p>${esc(A.ROLES[u.role].desc)}</p>${permList(u)}
-    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close>Close</button><button class="btn ghost" id="meTour">Show welcome again</button><button class="btn" id="meOut">Sign out</button></div>`) || ($('#meOut').onclick = () => { commit('edit', 'Signed out'); A.signOut(); try { google.accounts.id.disableAutoSelect(); } catch (e) {} closeModal(); render(); }, $('#meTour').onclick = () => { closeModal(); tour(true); });
+  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span></button>`;
+  $('#meBtn').onclick = () => {
+    modal(`<h2>${esc(u.name)}</h2><p class="muted">${esc(u.username ? 'Username: ' + u.username : '')}</p><p><span class="chip ok">${esc(roleName(u.role))}</span></p><p>${esc((A.ROLES[u.role] || {}).desc || '')}</p>${permList(u.role)}
+      <p class="small muted">Timelines: ${esc(myTimelines().map(p => p.name).join(', ') || 'none')}</p>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close>Close</button>${SERVER ? '<button class="btn ghost" id="mePw">Change password</button>' : ''}<button class="btn ghost" id="meTour">Show welcome again</button><button class="btn" id="meOut">Sign out</button></div>`);
+    $('#meOut').onclick = signOut; $('#meTour').onclick = () => { closeModal(); tour(true); };
+    if ($('#mePw')) $('#mePw').onclick = changePassword;
+  };
 }
-const PERM_LABEL = { 'content.edit': 'Create and edit announcements, playlists, ticker and media', 'content.approve': 'Approve, reject and verify announcements', 'content.delete': 'Delete and restore announcements', 'broadcast.breaking': 'Send breaking news and emergency alerts', 'screens.manage': 'Pair and configure TVs', 'settings.manage': 'Change brand and playback settings', 'users.manage': 'Invite people and change roles' };
-const permList = u => `<ul class="perms">${Object.keys(PERM_LABEL).map(p => `<li class="${A.can(u, p) ? 'y' : 'n'}">${A.can(u, p) ? '✓' : '✕'} ${PERM_LABEL[p]}</li>`).join('')}</ul>`;
-function noAccess(v) { return `<div class="card"><div class="empty"><h2>Your role can't open ${esc(TITLES[v] || 'this page')}</h2><p class="muted">You are signed in as ${esc(A.ROLES[me().role].name)}. Ask a Super Admin to change your role if you need it.</p><button class="btn" data-go="dashboard" onclick="this.blur()">Back to dashboard</button></div></div>`; }
+function changePassword() {
+  modal(`<h2>Change password</h2><label>Current password<input type="password" id="cpC" autocomplete="current-password"></label><label>New password<input type="password" id="cpN" autocomplete="new-password"></label><label>New password again<input type="password" id="cpN2" autocomplete="new-password"></label>
+    <p class="small muted">${pwHelp} Your other signed-in browsers will be signed out.</p><p class="small" id="cpErr" style="color:var(--red)"></p>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="cpGo">Save</button></div>`);
+  $('#cpGo').onclick = async () => {
+    if ($('#cpN').value !== $('#cpN2').value) return $('#cpErr').textContent = 'The two new passwords do not match.';
+    const r = await R.api('POST', '/password', { current: $('#cpC').value, password: $('#cpN').value });
+    if (!r.ok) return $('#cpErr').textContent = r.data.error || 'Could not change the password.';
+    closeModal(); toast('Password changed');
+  };
+}
+const PERM_LABEL = {
+  'content.edit': 'Create and edit all announcements, timelines, ticker, media and motion graphics',
+  'content.hr': 'Compose New Joiner and Happy Birthday announcements',
+  'content.approve': 'Approve, reject and verify announcements',
+  'content.delete': 'Delete and restore announcements',
+  'broadcast.breaking': 'Send breaking news and emergency alerts',
+  'screens.manage': 'Manage signed-in TVs',
+  'publish.timeline': 'Publish a timeline to its TVs',
+  'publish.all': 'Publish all changes to every TV at once',
+  'settings.manage': 'Change brand and system settings',
+  'users.manage': 'Create accounts, reset passwords, assign timelines and set permissions'
+};
+const permList = role => { const ps = A.permsFor(role, S.settings); return `<ul class="perms">${A.ALL_PERMS.map(p => `<li class="${ps.includes(p) ? 'y' : 'n'}">${ps.includes(p) ? '✓' : '✕'} ${PERM_LABEL[p]}</li>`).join('')}</ul>`; };
+function noAccess(v) { return `<div class="card"><div class="empty"><h2>Your role can't open ${esc(TITLES[v] || 'this page')}</h2><p class="muted">You are signed in as ${esc(roleName(me().role))}. Ask a Super Admin if you need more access.</p><button class="btn" data-go="dashboard" onclick="this.blur()">Back to dashboard</button></div></div>`; }
 $('#view').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b && b.closest('#view')) go(b.dataset.go); });
-// Disable actions the signed-in role may not take. The server enforces the same rules in production.
-const ACTION_PERM = { approve: 'content.approve', reject: 'content.approve', verify: 'content.approve', edit: 'content.edit', dup: 'content.edit', submit: 'content.edit', hide: 'content.edit', del: 'content.delete', restore: 'content.delete' };
+// Disable actions the signed-in role may not take. The server enforces the same rules.
+const ACTION_PERM = { approve: 'content.approve', reject: 'content.approve', verify: 'content.approve', edit: 'item', dup: 'item', submit: 'item', hide: 'item', del: 'content.delete', restore: 'content.delete' };
 function guard() {
   if (!me()) return;
-  $$('[data-a]').forEach(b => { const p = ACTION_PERM[b.dataset.a]; if (p && !can(p)) { b.disabled = true; b.title = 'Your role cannot do this'; b.classList.add('nope'); } });
-  $('#quickNew').disabled = !can('content.edit'); $('#quickBreak').disabled = !can('broadcast.breaking');
-  $('#quickNew').title = can('content.edit') ? '' : 'Your role cannot create announcements'; $('#quickBreak').title = can('broadcast.breaking') ? '' : 'Only admins can send breaking news';
+  $$('[data-a]').forEach(b => { const p = ACTION_PERM[b.dataset.a]; if (!p) return; const ok = p === 'item' ? canEditAnn(byId(b.dataset.id)) : can(p); if (!ok) { b.disabled = true; b.title = 'Your role cannot do this'; b.classList.add('nope'); } });
+  $('#quickNew').disabled = !canCompose(); $('#quickBreak').disabled = !can('broadcast.breaking');
+  $('#quickNew').title = canCompose() ? '' : 'Your role cannot create announcements'; $('#quickBreak').title = can('broadcast.breaking') ? '' : 'Only admins can send breaking news';
+  renderPublishAll();
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.classList.contains('nope')) { e.stopImmediatePropagation(); e.preventDefault(); toast('Your role cannot do this'); } }, true);
 
+/* ----- publishing (server): TVs play the published copy ----- */
+const pubInfo = id => SERVER && R.published && R.published.timelines ? R.published.timelines[id] : null;
+const dirtyCount = () => SERVER && R.published ? Object.values(R.published.timelines || {}).filter(t => t.dirty).length + (R.published.globalDirty ? 1 : 0) : 0;
+function renderPublishAll() {
+  const b = $('#pubAll'); if (!b) return;
+  b.hidden = !(SERVER && can('publish.all'));
+  const n = dirtyCount(); b.textContent = n ? `Publish all (${n})` : 'Publish all'; b.classList.toggle('ghost', !n);
+  b.title = n ? 'Send every change to all TVs' : 'Everything is already live';
+}
+if ($('#pubAll')) $('#pubAll').onclick = () => {
+  const n = dirtyCount();
+  modal(`<h2>Publish all changes?</h2><p>${n ? `${n} timeline${n === 1 ? ' has' : 's have'} changes that TVs are not showing yet.` : 'TVs already show the latest version.'} Publishing sends every timeline, the ticker and settings to all signed-in TVs within a few seconds.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="paGo">Publish all</button></div>`);
+  $('#paGo').onclick = async () => { $('#paGo').disabled = true; await R.flush(); const r = await R.publish(); closeModal(); if (!r.ok) return toast(r.data.error || 'Publish failed'); toast('Published to every TV'); refresh(); };
+};
+async function publishTimeline(pl) {
+  await R.flush(); const r = await R.publish(pl.id);
+  if (!r.ok) return toast(r.data.error || 'Publish failed');
+  toast(`“${pl.name}” is live on its TVs`); refresh();
+}
+
 function afterSignIn() {
   const u = me(); if (!u) return;
-  if (!S.settings.org && u.role === 'SUPER_ADMIN') return onboarding();
-  if (!S.settings.org) { toast('A Super Admin still needs to finish first-time setup'); }
-  if (!u.toured) tour();
+  if (SERVER && R.fresh && can('settings.manage')) { R.note('Loaded the starting demo channel'); GBM.save(S, 'seed'); }
+  if (!S.settings.org && can('users.manage')) { S.settings.org = { name: 'GBM Qatar', tz: 'Asia/Qatar', langs: 'bi', setupAt: new Date().toISOString() }; GBM.save(S, 'edit'); }
+  const seen = (() => { try { return JSON.parse(localStorage.getItem('gbmlive.toured') || '{}'); } catch (e) { return {}; } })();
+  if (!seen[u.id]) tour();
 }
 function tour(force) {
-  const u = me(); if (!u || (u.toured && !force)) return;
-  const start = { SUPER_ADMIN: ['users', 'Invite your team'], BROADCAST_ADMIN: ['timeline', 'Open the broadcast timeline'], EDITOR: ['create', 'Create your first announcement'], APPROVER: ['approvals', 'Review pending items'], SCREEN_OPERATOR: ['screens', 'Pair a TV'], VIEWER: ['live', 'Watch the live screens'] }[u.role];
-  modal(`<h2>Welcome, ${esc(u.name.replace(/\s*\(demo\)/, ''))}</h2><p>You are a <b>${esc(A.ROLES[u.role].name)}</b>. ${esc(A.ROLES[u.role].desc)}</p>${permList(u)}
-    <p class="small muted">Pages you can't use are greyed out in the menu. Every change you make is recorded in Activity Logs under your name.</p>
+  const u = me(); if (!u) return;
+  const start = { SUPER_ADMIN: ['users', 'Create accounts for your team'], BROADCAST_ADMIN: ['timeline', 'Open the broadcast timelines'], HR_ADMIN: ['create', 'Compose a birthday or welcome'], VIEWER: ['live', 'Watch the live screens'] }[u.role] || ['dashboard', 'Go to the dashboard'];
+  modal(`<h2>Welcome, ${esc(String(u.name).replace(/\s*\(demo\)/, ''))}</h2><p>You are a <b>${esc(roleName(u.role))}</b>. ${esc((A.ROLES[u.role] || {}).desc || '')}</p>${permList(u.role)}
+    <p class="small muted">Pages you can't use are greyed out in the menu. Every change you make is recorded in Activity Logs under your name.${SERVER ? ' TVs keep showing the last published version until someone presses Publish.' : ''}</p>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close id="tourSkip">Got it</button><button class="btn" id="tourGo">${esc(start[1])}</button></div>`);
-  const done = () => { u.toured = true; GBM.save(S, 'edit'); };
+  const done = () => { try { const s = JSON.parse(localStorage.getItem('gbmlive.toured') || '{}'); s[u.id] = 1; localStorage.setItem('gbmlive.toured', JSON.stringify(s)); } catch (e) {} };
   $('#tourSkip').addEventListener('click', done);
   $('#tourGo').onclick = () => { done(); closeModal(); go(start[0]); };
 }
-function onboarding() {
-  const o = { step: 0, name: 'GBM Qatar', tz: 'Asia/Qatar', langs: 'bi', screenName: 'Main Reception', screenLoc: 'Ground floor', concept: 'network', playlist: 'reception', invites: [] };
-  const steps = ['Organisation', 'Brand', 'First screen', 'Invite team', 'Done'];
-  const draw = () => {
-    const head = `<div class="ob-steps">${steps.map((t, i) => `<span class="${i === o.step ? 'on' : i < o.step ? 'done' : ''}">${i + 1}. ${t}</span>`).join('')}</div>`;
-    const body = [
-      () => `<h2>Set up GBM LIVE</h2><p class="muted">First-time setup. You can change all of this later in Brand & System Settings.</p>
-        <label>Organisation name<input type="text" id="obName" value="${esc(o.name)}"></label>
-        <label>Time zone<select id="obTz"><option value="Asia/Qatar" selected>Asia/Qatar (Doha, UTC+3)</option></select></label>
-        <label>Screen languages<select id="obLang"><option value="en">English</option><option value="ar">Arabic</option><option value="bi" selected>English and Arabic</option></select></label>`,
-      () => `<h2>Brand</h2><p class="muted">The official GBM logo and colours are already applied to every screen.</p>
-        <div class="ob-brand"><img src="logo.svg" alt="GBM logo"><span style="background:#6DBD4F"></span><span style="background:#2B3B93"></span><span style="background:#237C76"></span></div>
-        <p class="small muted">To change the logo later, open Brand & System Settings. Brand guidelines and corporate fonts can be added when GBM shares them.</p>`,
-      () => `<h2>Your first screen</h2><p class="muted">Name the first TV. Each screen has its own playlist and broadcast look.</p>
-        <label>Screen name<input type="text" id="obSN" value="${esc(o.screenName)}"></label>
-        <label>Location<input type="text" id="obSL" value="${esc(o.screenLoc)}"></label>
-        <label>Broadcast look<select id="obC">${['network', 'studio', 'minimal'].map(c => `<option value="${c}" ${o.concept === c ? 'selected' : ''}>${c[0].toUpperCase() + c.slice(1)}</option>`).join('')}</select></label>
-        <label>Playlist<select id="obP">${S.playlists.map(p => `<option value="${esc(p.id)}" ${o.playlist === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`,
-      () => `<h2>Invite your team</h2><p class="muted">Add the people who will run the channel. They sign in with Google using the email you enter here; no passwords are created or sent.</p>
-        <div class="row"><input type="text" id="obIN" placeholder="Full name"><input id="obIE" placeholder="name@company.com" type="email"><select id="obIR">${Object.entries(A.ROLES).filter(([k]) => k !== 'SUPER_ADMIN').map(([k, r]) => `<option value="${k}">${r.name}</option>`).join('')}</select><button class="btn ghost" id="obIA">Add</button></div>
-        <p class="small" id="obIErr" style="color:var(--red)"></p>
-        <ul class="perms">${o.invites.map(i => `<li class="y">${esc(i.name)} · ${esc(i.email)} · ${esc(A.ROLES[i.role].name)}</li>`).join('') || '<li class="n">Nobody added yet. You can skip this and invite people later.</li>'}</ul>`,
-      () => `<h2>You're ready</h2><p>${esc(o.name)} is set up. Point your first TV at this link:</p>
-        <p><code>${esc(location.href.replace(/index\.html.*$|\/?$/, '/').replace(/\/\/$/, '/'))}player.html?screen=${esc(o.screenId || 'reception')}</code></p>
-        <p class="small muted">The TV setup guide explains the kiosk app and the link for each screen.</p>`
-    ][o.step]();
-    const last = o.step === steps.length - 1;
-    modal(`${head}${body}<div class="row" style="justify-content:flex-end;margin-top:16px">${o.step && !last ? '<button class="btn ghost" id="obBack">Back</button>' : ''}<button class="btn" id="obNext">${last ? 'Go to dashboard' : o.step === 3 && !o.invites.length ? 'Skip for now' : 'Continue'}</button></div>`);
-    $('#obBack') && ($('#obBack').onclick = () => { o.step--; draw(); });
-    if (o.step === 3) $('#obIA').onclick = () => {
-      const name = $('#obIN').value.trim(), email = $('#obIE').value.trim().toLowerCase(), role = $('#obIR').value;
-      if (!name) return $('#obIErr').textContent = 'Enter a name.';
-      if (!A.validEmail(email)) return $('#obIErr').textContent = 'Enter a valid email address.';
-      if (S.users.some(u => u.email === email) || o.invites.some(u => u.email === email)) return $('#obIErr').textContent = 'That person is already on the list.';
-      o.invites.push({ name, email, role }); draw();
-    };
-    $('#obNext').onclick = () => {
-      if (o.step === 0) { o.name = $('#obName').value.trim() || 'GBM Qatar'; o.tz = $('#obTz').value; o.langs = $('#obLang').value; }
-      if (o.step === 2) {
-        o.screenName = $('#obSN').value.trim() || 'Main Reception'; o.screenLoc = $('#obSL').value.trim(); o.concept = $('#obC').value; o.playlist = $('#obP').value;
-        const sc = S.screens[0]; Object.assign(sc, { name: o.screenName, location: o.screenLoc, concept: o.concept, playlist: o.playlist }); o.screenId = sc.id;
-      }
-      if (o.step === 3) o.invites.forEach(i => S.users.push({ id: 'u_' + Math.random().toString(36).slice(2, 9), name: i.name, email: i.email, role: i.role, active: true, invited: true, lastSignIn: null, toured: false }));
-      if (o.step === steps.length - 2) { S.settings.org = { name: o.name, tz: o.tz, langs: o.langs, setupAt: new Date().toISOString(), setupBy: me().id }; me().toured = true; commit('edit', `Completed first-time setup${o.invites.length ? `, invited ${o.invites.length} ${o.invites.length === 1 ? 'person' : 'people'}` : ''}`); }
-      if (last) { closeModal(); return go('dashboard'); }
-      o.step++; draw();
-    };
-  };
-  draw();
-}
 
+/* ----- Users & Roles ----- */
+const PRESETS = [['BROADCAST_ADMIN', 'Broadcast Admin (Marketing)', 'broadcast.admin', []], ['HR_ADMIN', 'HR Admin', 'hr.admin', ['hr', 'main']], ['VIEWER', 'Viewer', 'viewer', []], ['VIEWER', 'TV account (Reception)', 'tv.reception', ['partners']]];
+function showTempPassword(u, pw, again) {
+  modal(`<h2>${again ? 'New temporary password' : 'Account created'}</h2>
+    <p>Give these to <b>${esc(u.name)}</b> in person or over a private chat. The password is shown only now. They choose their own password the first time they sign in on a computer.</p>
+    <table class="small"><tr><td class="muted">Username</td><td><code>${esc(u.username)}</code></td></tr><tr><td class="muted">Temporary password</td><td><code id="tpw">${esc(pw)}</code></td></tr><tr><td class="muted">Sign-in address</td><td><code>${esc(location.origin)}</code></td></tr></table>
+    <p class="small muted">${u.role === 'VIEWER' && (u.timelines || []).length ? 'For a TV account: sign in on a computer first to set the password, then sign in on the TV at ' + esc(location.origin) + '/player.' : ''}</p>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" id="tpCopy">Copy username and password</button><button class="btn" data-close>Done</button></div>`);
+  $('#tpCopy').onclick = async () => { try { await navigator.clipboard.writeText(`GBM LIVE\nAddress: ${location.origin}\nUsername: ${u.username}\nTemporary password: ${pw}`); toast('Copied'); } catch (e) { toast('Select the text and copy it'); } };
+}
 V.users = {
+  list: null,
+  async load() { const r = await R.api('GET', '/users'); if (r.ok) { this.list = r.data.users; if (view === 'users') render(); } else toast(r.data.error || 'Could not load accounts'); },
   html() {
-    const u = me(), supers = S.users.filter(x => x.role === 'SUPER_ADMIN' && x.active !== false).length;
-    return `<div class="card" style="margin-bottom:16px"><h2>Invite someone</h2>
-      <p class="muted small">People sign in with Google using the email you enter here. Their role decides what they can do. No passwords are created or sent from GBM LIVE.</p>
-      <div class="row"><input type="text" id="uiN" placeholder="Full name"><input id="uiE" type="email" placeholder="name@company.com"><select id="uiR">${Object.entries(A.ROLES).map(([k, r]) => `<option value="${k}" ${k === 'EDITOR' ? 'selected' : ''}>${r.name}</option>`).join('')}</select><button class="btn" id="uiAdd">Invite</button></div>
+    if (SERVER && !this.list) { this.load(); return '<div class="card"><div class="empty">Loading accounts…</div></div>'; }
+    const users = SERVER ? this.list : S.users; const u = me();
+    const supers = users.filter(x => x.role === 'SUPER_ADMIN' && x.active !== false).length;
+    const tlBoxes = (sel, attr) => S.playlists.map(p => `<label class="chip"><input type="checkbox" ${attr} value="${esc(p.id)}" ${sel.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('');
+    const rp = (S.settings.rolePerms || {});
+    return `<div class="card" style="margin-bottom:16px"><h2>Create an account</h2>
+      <p class="muted small">${SERVER ? 'GBM LIVE makes a one-time password for the new account. The person picks their own password at first sign-in.' : 'Preview mode: accounts here have no password. On the hosted site, each account gets a one-time password.'} A TV signs in with an account too: give it the Viewer role and tick the timelines that TV may play.</p>
+      <div class="row" style="margin-bottom:8px"><span class="small muted">Quick fill:</span>${PRESETS.map((p, i) => `<button class="btn ghost sm" data-preset="${i}">${esc(p[1])}</button>`).join('')}</div>
+      <div class="row"><input type="text" id="uiN" placeholder="Full name or TV name" maxlength="80"><input type="text" id="uiU" placeholder="username" autocapitalize="none" spellcheck="false"><select id="uiR">${Object.entries(A.ROLES).map(([k, r]) => `<option value="${k}" ${k === 'BROADCAST_ADMIN' ? 'selected' : ''}>${r.name}${r.team ? ' (' + r.team + ')' : ''}</option>`).join('')}</select><button class="btn" id="uiAdd">Create account</button></div>
+      <div class="row" style="margin-top:8px" id="uiTl"><span class="small muted">Timelines:</span>${tlBoxes([], 'data-newtl')}<span class="small muted">None ticked means all timelines.</span></div>
       <p class="small" id="uiErr" style="color:var(--red)"></p></div>
-      <div class="card scroll"><table class="stack"><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in (Doha)</th><th></th></tr></thead><tbody>
-      ${S.users.map(x => { const self = x.id === u.id, lastSuper = x.role === 'SUPER_ADMIN' && supers <= 1 && x.active !== false;
-        return `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.email)}</div></td>
-        <td><select data-role="${esc(x.id)}" ${self || lastSuper ? 'disabled title="' + (self ? 'You cannot change your own role' : 'At least one Super Admin is required') + '"' : ''}>${Object.entries(A.ROLES).map(([k, r]) => `<option value="${k}" ${x.role === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select></td>
-        <td>${x.active === false ? chip(['Deactivated', 'bad']) : x.invited && !x.lastSignIn ? chip(['Invited', 'warn']) : chip(['Active', 'ok'])}${x.demo ? ' <span class="chip">Demo</span>' : ''}</td>
+      <div class="card scroll"><table class="stack"><thead><tr><th>Account</th><th>Role</th><th>Timelines it may use</th><th>Status</th><th>Last sign-in (Doha)</th><th></th></tr></thead><tbody>
+      ${users.map(x => { const self = x.id === u.id, lastSuper = x.role === 'SUPER_ADMIN' && supers <= 1 && x.active !== false;
+        return `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.username || '')}</div></td>
+        <td><select data-role="${esc(x.id)}" ${self || lastSuper || !can('users.manage') ? 'disabled title="' + (self ? 'You cannot change your own role' : lastSuper ? 'At least one Super Admin is required' : '') + '"' : ''}>${Object.entries(A.ROLES).map(([k, r]) => `<option value="${k}" ${x.role === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select></td>
+        <td><div class="row" style="gap:4px">${tlBoxes(x.timelines || [], `data-utl="${esc(x.id)}"`)}</div>${(x.timelines || []).length ? '' : '<div class="small muted">All timelines</div>'}</td>
+        <td>${x.active === false ? chip(['Deactivated', 'bad']) : x.mustChange ? chip(['Waiting for first sign-in', 'warn']) : chip(['Active', 'ok'])}${x.demo ? ' <span class="chip">Demo</span>' : ''}</td>
         <td class="small">${fmtDT(x.lastSignIn)}</td>
-        <td>${self ? '<span class="small muted">You</span>' : `<button class="btn ghost sm" data-toggle="${esc(x.id)}" ${lastSuper ? 'disabled title="At least one Super Admin is required"' : ''}>${x.active === false ? 'Reactivate' : 'Deactivate'}</button>`}</td></tr>`; }).join('')}
+        <td><div class="row" style="gap:4px">${SERVER ? `<button class="btn ghost sm" data-reset="${esc(x.id)}">Reset password</button>` : ''}${self ? '<span class="small muted">You</span>' : `<button class="btn ghost sm" data-toggle="${esc(x.id)}" ${lastSuper ? 'disabled title="At least one Super Admin is required"' : ''}>${x.active === false ? 'Reactivate' : 'Deactivate'}</button>`}</div></td></tr>`; }).join('')}
       </tbody></table></div>
-      <div class="card" style="margin-top:16px"><h2>Sign-in settings</h2>
-      <p class="muted small">GBM LIVE signs people in with Google. Create an OAuth client ID (type: Web application) in Google Cloud Console, add this site's address as an authorised JavaScript origin, and paste the client ID here. Microsoft sign-in can replace Google later.</p>
-      <div class="row"><input type="text" id="gCid" placeholder="1234567890-abc123.apps.googleusercontent.com" value="${esc((S.settings.auth || {}).googleClientId || '')}"><input type="text" id="gDom" placeholder="Allowed email domain (optional)" value="${esc((S.settings.auth || {}).allowedDomain || '')}"><button class="btn" id="gSave">Save</button></div>
-      <p class="small muted">This site's origin: <code>${esc(location.origin)}</code></p>
-      <p class="small" id="gSErr" style="color:var(--red)"></p></div>
-      <div class="card" style="margin-top:16px"><h2>What each role can do</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${Object.entries(A.ROLES).map(([k, r]) => `<div><b>${r.name}</b><p class="small muted">${r.desc}</p>${permList({ role: k, active: true })}</div>`).join('')}</div></div>`;
+      <div class="card" style="margin-top:16px"><h2>What each role can do</h2>
+      <p class="muted small">Tick a box to give a role more access, for example to let HR Admins publish their own timelines. Super Admins always keep account, settings and Publish all rights.</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>Permission</th>${Object.entries(A.ROLES).map(([k, r]) => `<th>${r.name}</th>`).join('')}</tr></thead><tbody>
+      ${A.ALL_PERMS.map(p => `<tr><td class="small">${PERM_LABEL[p]}</td>${Object.keys(A.ROLES).map(k => { const has = A.permsFor(k, S.settings).includes(p); const locked = k === 'SUPER_ADMIN' && A.SUPER_LOCKED.includes(p); return `<td><input type="checkbox" data-rp="${k}" value="${p}" ${has ? 'checked' : ''} ${locked ? 'disabled title="Always on for Super Admins"' : ''} aria-label="${esc(A.ROLES[k].name)}: ${esc(PERM_LABEL[p])}"></td>`; }).join('')}</tr>`).join('')}
+      </tbody></table></div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px">${Object.keys(rp).length ? '<button class="btn ghost" id="rpReset">Back to defaults</button>' : ''}<button class="btn" id="rpSave">Save permissions</button></div></div>`;
   },
   after() {
-    $('#uiAdd').onclick = () => {
-      const name = $('#uiN').value.trim(), email = $('#uiE').value.trim().toLowerCase(), role = $('#uiR').value;
-      if (!name) return $('#uiErr').textContent = 'Enter a name.';
-      if (!A.validEmail(email)) return $('#uiErr').textContent = 'Enter a valid email address.';
-      if (S.users.some(x => x.email === email)) return $('#uiErr').textContent = 'Someone with that email is already here.';
-      S.users.push({ id: 'u_' + Math.random().toString(36).slice(2, 9), name, email, role, active: true, invited: true, lastSignIn: null, toured: false });
-      commit('edit', `Invited ${name} as ${A.ROLES[role].name}`); render(); toast(`${name} invited`);
+    const self = this; if (!$('#uiAdd')) return;
+    const after = async (r, msg) => { if (!r.ok) { toast(r.data.error || 'That did not work'); } else if (msg) toast(msg); await self.load(); };
+    $$('[data-preset]').forEach(b => b.onclick = () => { const p = PRESETS[+b.dataset.preset]; $('#uiR').value = p[0]; $('#uiN').value = p[1].replace(/ \(Marketing\)/, ''); $('#uiU').value = p[2]; $$('[data-newtl]').forEach(c => c.checked = p[3].includes(c.value)); $('#uiN').focus(); });
+    $('#uiAdd').onclick = async () => {
+      const name = $('#uiN').value.trim(), username = $('#uiU').value.trim().toLowerCase(), role = $('#uiR').value, timelines = $$('[data-newtl]:checked').map(c => c.value);
+      const err = t => $('#uiErr').textContent = t;
+      if (!name) return err('Enter a name.');
+      if (!A.validUsername(username)) return err('Usernames use 3 to 40 letters, numbers, dots, dashes or underscores.');
+      if (!SERVER) {
+        if (S.users.some(x => x.username === username)) return err('That username is taken.');
+        S.users.push({ id: 'u_' + Math.random().toString(36).slice(2, 9), name, username, role, timelines, active: true, lastSignIn: null });
+        commit('edit', `Created ${roleName(role)} account “${username}”`); return render();
+      }
+      const r = await R.api('POST', '/users', { name, username, role, timelines });
+      if (!r.ok) return err(r.data.error || 'Could not create the account.');
+      await self.load(); showTempPassword(r.data.user, r.data.tempPassword);
     };
-    $('#gSave').onclick = () => {
-      const id = $('#gCid').value.trim(), dom = $('#gDom').value.trim().toLowerCase().replace(/^@/, '');
-      if (id && !A.validClientId(id)) return $('#gSErr').textContent = 'That does not look like a Google client ID. It ends in .apps.googleusercontent.com.';
-      if (dom && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dom)) return $('#gSErr').textContent = 'Enter a domain like gbmqatar.com, or leave it empty.';
-      const realSuper = S.users.some(x => x.active !== false && x.role === 'SUPER_ADMIN' && !x.demo);
-      S.settings.auth = { provider: 'google', googleClientId: id, allowedDomain: dom };
-      commit('edit', id ? 'Saved Google sign-in settings' : 'Turned off Google sign-in'); render();
-      toast(id ? (realSuper ? 'Saved. Google sign-in is on.' : 'Saved. Now invite yourself as Super Admin with your Google email.') : 'Google sign-in turned off');
+    const patch = (id, body, msg) => SERVER ? R.api('PATCH', '/users/' + id, body).then(r => after(r, msg)) : (Object.assign(S.users.find(y => y.id === id), body), commit('edit', msg), render());
+    $$('[data-role]').forEach(s => s.onchange = () => patch(s.dataset.role, { role: s.value }, `Role changed to ${roleName(s.value)}`));
+    $$('[data-utl]').forEach(c => c.onchange = () => { const id = c.dataset.utl; patch(id, { timelines: $$(`[data-utl="${id}"]:checked`).map(x => x.value) }, 'Timelines updated'); });
+    $$('[data-toggle]').forEach(b => b.onclick = () => { const x = (SERVER ? self.list : S.users).find(y => y.id === b.dataset.toggle); patch(x.id, { active: x.active === false }, x.active === false ? `Reactivated ${x.name}` : `Deactivated ${x.name}`); });
+    $$('[data-reset]').forEach(b => b.onclick = () => {
+      const x = self.list.find(y => y.id === b.dataset.reset);
+      modal(`<h2>Reset ${esc(x.name)}'s password?</h2><p>Their current password stops working and they are signed out of the dashboard. You get a new one-time password to give them. Signed-in TVs stay signed in.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="rsGo">Reset password</button></div>`);
+      $('#rsGo').onclick = async () => { const r = await R.api('POST', '/users/' + x.id + '/reset'); if (!r.ok) return toast(r.data.error || 'Could not reset'); await self.load(); showTempPassword(r.data.user, r.data.tempPassword, true); };
+    });
+    $('#rpSave').onclick = () => {
+      const rp = {}; Object.keys(A.ROLES).forEach(k => { rp[k] = $$(`[data-rp="${k}"]:checked`).map(c => c.value); });
+      S.settings.rolePerms = rp; commit('edit', 'Changed role permissions'); toast('Permissions saved. People see the change the next time their page loads.'); render();
     };
-    $$('[data-role]').forEach(s => s.onchange = () => { const x = S.users.find(y => y.id === s.dataset.role); const from = x.role; x.role = s.value; commit('edit', `Changed ${x.name} from ${A.ROLES[from].name} to ${A.ROLES[x.role].name}`); render(); });
-    $$('[data-toggle]').forEach(b => b.onclick = () => { const x = S.users.find(y => y.id === b.dataset.toggle); x.active = x.active === false; commit('edit', `${x.active ? 'Reactivated' : 'Deactivated'} ${x.name}`); render(); });
+    if ($('#rpReset')) $('#rpReset').onclick = () => { delete S.settings.rolePerms; commit('edit', 'Reset role permissions to defaults'); toast('Back to the default permissions'); render(); };
   }
 };
 
@@ -826,4 +992,5 @@ V.users = {
 ['create', 'sim', 'motion', 'brand', 'media', 'users'].forEach(k => V[k].update = () => {});
 render();
 if (me()) afterSignIn();
+addEventListener('beforeunload', e => { if (SERVER && (R.timer || R.pushing)) { R.flush(); e.preventDefault(); } });
 }
