@@ -490,6 +490,7 @@ V.ticker = {
 V.screens = {
   html() {
     return `<div class="card scroll"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Office televisions</h2><button class="btn" id="addScr">Add new screen</button></div>
+    <div class="row" style="margin-bottom:10px"><button class="btn ghost sm" id="shareDash">Share dashboard link</button><span class="small muted">Each screen's <b>Link &amp; QR</b> button gives the address to type into that TV's kiosk browser.</span></div>
     <table class="stack"><thead><tr><th>Screen</th><th>Status</th><th>Now playing</th><th>Playlist</th><th>Concept</th><th>Language</th><th>Player</th><th></th></tr></thead><tbody id="scrRows"></tbody></table>
     <p class="small muted">A screen shows online while its player is running (open Live Broadcast to start all four). Storage, cache and Android device health arrive with the Android TV app in Phase 5.</p></div>`;
   },
@@ -501,16 +502,35 @@ V.screens = {
       <td><select data-sc="${s.id}">${['network', 'studio', 'minimal'].map(c => `<option ${c === s.concept ? 'selected' : ''}>${c}</option>`).join('')}</select></td>
       <td><select data-sl="${s.id}">${[['en', 'English'], ['ar', 'Arabic'], ['bi', 'Bilingual']].map(([k, l]) => `<option value="${k}" ${k === s.lang ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       <td class="small">${h ? esc(h.app) + '<div class="muted">' + esc(h.res) + '</div>' : '—'}</td>
-      <td><div class="row" style="gap:4px"><button class="btn sm ghost" data-open="${s.id}">Open player</button><button class="btn sm ghost" data-sync="${s.id}">Sync now</button><button class="btn sm ghost" data-rm="${s.id}" style="color:var(--red)">Revoke</button></div></td></tr>`; }).join('');
+      <td><div class="row" style="gap:4px"><button class="btn sm" data-share="${s.id}">Link &amp; QR</button><button class="btn sm ghost" data-open="${s.id}">Open player</button><button class="btn sm ghost" data-sync="${s.id}">Sync now</button><button class="btn sm ghost" data-rm="${s.id}" style="color:var(--red)">Revoke</button></div></td></tr>`; }).join('');
     $$('[data-sp]').forEach(x => x.onchange = () => { S.screens.find(s => s.id === x.dataset.sp).playlist = x.value; commit('jump', 'Changed playlist'); });
     $$('[data-sc]').forEach(x => x.onchange = () => { S.screens.find(s => s.id === x.dataset.sc).concept = x.value; commit('edit', 'Changed concept'); });
     $$('[data-sl]').forEach(x => x.onchange = () => { S.screens.find(s => s.id === x.dataset.sl).lang = x.value; commit('jump', 'Changed language'); });
     $$('[data-open]').forEach(x => x.onclick = () => modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(S.screens.find(s => s.id === x.dataset.open).name)}</h2><button class="btn sm ghost" data-close>Close</button></div><div style="margin-top:12px">${tv('player.html?screen=' + x.dataset.open)}</div>`));
+    $$('[data-share]').forEach(x => x.onclick = () => shareScreen(S.screens.find(s => s.id === x.dataset.share)));
     $$('[data-sync]').forEach(x => x.onclick = () => { GBM.save(S, 'reset'); toast('Sync requested'); });
     $$('[data-rm]').forEach(x => x.onclick = () => { const s = S.screens.find(z => z.id === x.dataset.rm); modal(`<h2>Revoke ${esc(s.name)}?</h2><p>The device credential is revoked and the TV returns to its pairing screen. You can pair it again later.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="rvGo">Revoke</button></div>`); $('#rvGo').onclick = () => { S.screens = S.screens.filter(z => z.id !== s.id); closeModal(); commit('edit', `Revoked screen ${s.name}`); }; });
   },
-  after() { this.update(); $('#addScr').onclick = pairFlow; }, tick() { this.update(); }
+  after() { this.update(); $('#addScr').onclick = pairFlow; $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', baseURL() + 'index.html', 'Colleagues open this on their computer and sign in with the Google account you invited under Users & Roles.'); }, tick() { this.update(); }
 };
+const baseURL = () => location.href.split(/[?#]/)[0].replace(/[^/]*$/, '');
+function qrSVG(url) { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) { return ''; } }
+function shareScreen(sc) {
+  shareLink(`${sc.name} TV`, `${baseURL()}player.html?screen=${encodeURIComponent(sc.id)}`, `Type this address into the kiosk browser's Start URL on the ${esc(sc.name)} TV (see the TV setup guide). Scan the QR code with a phone to check what this screen plays.`);
+}
+function shareLink(title, url, help) {
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname), sandbox = /claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
+  const warn = sandbox ? 'This address is your private Claude preview, so other people and TVs cannot open it. Host GBM LIVE first, then share from there.'
+    : local ? 'This is a localhost address, which only works on this computer. On other devices, replace "localhost" with this PC\'s network address (run ipconfig to find it).' : '';
+  const qr = qrSVG(url);
+  modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(title)}</h2><button class="btn sm ghost" data-close>Close</button></div>
+    ${warn ? `<p class="lg-note" style="margin-top:12px">${esc(warn)}</p>` : ''}
+    <div class="grid" style="grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:center;margin-top:12px">
+      <div style="background:#fff;border-radius:10px;padding:8px;width:200px">${qr || '<div class="small" style="color:#333;padding:20px">QR code needs internet access</div>'}</div>
+      <div><label class="small muted">Address</label><div class="row"><input type="text" id="shUrl" readonly value="${esc(url)}"><button class="btn" id="shCopy">Copy</button></div>
+      <p class="small">${help}</p><p class="small muted">Anyone with a player link can watch that screen. Keep TV links inside GBM until the server version adds device pairing.</p></div></div>`);
+  $('#shCopy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { $('#shUrl').select(); toast('Press Ctrl+C to copy'); } };
+}
 function pairFlow() {
   const code = String(Math.floor(100000 + Math.random() * 900000)); const exp = Date.now() + 10 * 60e3; let tries = 0;
   modal(`<h2>Add new screen</h2><div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div><div class="small muted">Simulated TV (in production this is the Android TV app after install)</div>
