@@ -321,6 +321,27 @@
   function hijriDate(d) { try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(d || new Date()); } catch (e) { return ''; } }
   function fmtDur(s) { s = Math.round(s); const m = Math.floor(s / 60), r = s % 60; return m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`; }
 
+  // Every password box on any page (sign-in, first password, setup, TV) gets a Show/Hide button.
+  function addShowPassword(input) {
+    if (input.dataset.pw) return; input.dataset.pw = '1';
+    const wrap = document.createElement('span'); wrap.className = 'pw-wrap';
+    input.parentNode.insertBefore(wrap, input); wrap.appendChild(input);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pw-eye'; b.textContent = 'Show'; b.setAttribute('aria-label', 'Show password'); b.setAttribute('aria-pressed', 'false');
+    b.onclick = e => { e.preventDefault(); const show = input.type === 'password'; input.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; b.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); b.setAttribute('aria-pressed', String(show)); };
+    wrap.appendChild(b);
+    if (input.form) input.form.addEventListener('submit', () => { input.type = 'password'; b.textContent = 'Show'; b.setAttribute('aria-pressed', 'false'); }, true);
+  }
+  function watchPasswords() {
+    const st = document.createElement('style');
+    st.textContent = '.pw-wrap{position:relative;display:block}.pw-wrap>input{width:100%;padding-right:76px!important;box-sizing:border-box}' +
+      '.pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;border-radius:6px;padding:5px 10px;font:600 13px/1.2 inherit;font-family:inherit;cursor:pointer;background:rgba(11,37,69,.88);color:#fff}' +
+      '.pw-eye:hover{background:#2B3B93}.pw-eye:focus-visible{outline:3px solid #6DBD4F;outline-offset:2px}';
+    document.head.appendChild(st);
+    const scan = () => document.querySelectorAll('input[type=password]:not([data-pw])').forEach(addShowPassword);
+    let t = 0; scan(); new MutationObserver(() => { if (!t) t = setTimeout(() => { t = 0; scan(); }, 60); }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.body) watchPasswords(); else document.addEventListener('DOMContentLoaded', watchPasswords);
+
   global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
     heartbeat, heartbeats, logPlay, playLog, whyNot, eligible, activeOverride, itemSeconds, mediaList, mediaPut, mediaURL, dohaTime, dohaDate, hijriDate, fmtDur };
 })(window);

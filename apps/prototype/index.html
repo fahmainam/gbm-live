@@ -70,7 +70,7 @@ tr:last-child td{border-bottom:0}
 .small{font-size:13px}
 label.f{display:grid;gap:6px;font-size:13px;font-weight:600}
 label.f span.h{font-weight:400;color:var(--muted)}
-input[type=text],input[type=number],input[type=datetime-local],input[type=url],input[type=email],select,textarea{width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);font-size:16px;min-height:42px}
+input[type=text],input[type=number],input[type=datetime-local],input[type=url],input[type=email],input[type=password],select,textarea{width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);font-size:16px;min-height:42px}
 textarea{min-height:84px;resize:vertical}
 .form{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
 .form .wide{grid-column:1/-1}
@@ -153,6 +153,7 @@ ul.perms{list-style:none;padding:0;margin:10px 0;display:grid;gap:4px;font-size:
 #uiN,#uiE,#obIN,#obIE{flex:1;min-width:160px}#uiR,#obIR{width:auto;flex:none}
 button.nope,button:disabled{opacity:.45;cursor:not-allowed}
 .lg-err{color:#FF8A95;min-height:1em}#login form label{display:block;margin:10px 0;font-size:13px}#login form input{display:block;width:100%;margin-top:4px}
+#login .pw-wrap,#modalBody .pw-wrap{margin-top:4px}#login .pw-wrap>input,#modalBody .pw-wrap>input{margin-top:0}
 #uiU{flex:1;min-width:140px}h3.tvloc{margin:18px 0 8px;font-size:15px}.blk.lock{opacity:.55;cursor:default}.pubcard{border-left:3px solid #6DBD4F}
 #pubAll[hidden]{display:none}
 select[data-role]{min-width:170px}#scrRows select{min-width:140px}
