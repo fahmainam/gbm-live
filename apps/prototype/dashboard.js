@@ -4,7 +4,14 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const C = GBM.CATEGORIES;
 let S = GBM.load();
-S.media = S.media || []; S.audit = S.audit || []; S.overrideHistory = S.overrideHistory || [];
+const A = GBMAuth;
+function normalize() { S.media = S.media || []; S.audit = S.audit || []; S.overrideHistory = S.overrideHistory || []; if (!S.users || !S.users.length) S.users = A.DEMO_USERS.map(u => Object.assign({}, u)); S.settings.org = S.settings.org || null; }
+normalize();
+const me = () => { const ss = A.session(); const u = ss && S.users.find(x => x.id === ss.userId); return u && u.active !== false ? u : null; };
+const can = p => A.can(me(), p);
+// Which permission opens each page. Pages not listed are open to every signed-in role.
+const VIEW_PERM = { create: 'content.edit', timeline: 'content.edit', ticker: 'content.edit', media: 'content.edit', motion: 'content.edit', categories: 'content.edit', breaking: 'broadcast.breaking', screens: 'screens.manage', brand: 'settings.manage', users: 'users.manage' };
+const canView = v => !VIEW_PERM[v] || can(VIEW_PERM[v]);
 let view = 'dashboard';
 const ui = { pl: 'main', sel: new Set(), undo: [], redo: [], clip: [], zoom: 5, filter: 'all', wiz: null, step: 0, dash: 'reception', simAt: null, simScreen: 'reception', motion: 'network' };
 
@@ -19,17 +26,17 @@ const ICON = {
 const NAV = [
   ['Broadcast', [['dashboard', 'Dashboard', 'dash'], ['live', 'Live Broadcast', 'live'], ['breaking', 'Breaking News', 'bolt'], ['timeline', 'Broadcast Timeline', 'tl'], ['sim', 'Schedule Simulator', 'clock']]],
   ['Content', [['create', 'Create Announcement', 'plus'], ['list', 'All Announcements', 'list'], ['approvals', 'Approvals', 'check'], ['media', 'Media Library', 'img'], ['motion', 'Motion Graphics', 'film'], ['categories', 'News Categories', 'tag'], ['ticker', 'Ticker Manager', 'tick'], ['calendar', 'Calendar', 'cal', 1], ['templates', 'Templates', 'tpl', 1], ['ai', 'AI Assistant', 'ai', 1]]],
-  ['Operations', [['screens', 'Screen Management', 'tv'], ['analytics', 'Analytics', 'chart'], ['brand', 'Brand & System Settings', 'brush'], ['users', 'User Management', 'users', 1], ['audit', 'Activity Logs', 'log']]]
+  ['Operations', [['screens', 'Screen Management', 'tv'], ['analytics', 'Analytics', 'chart'], ['brand', 'Brand & System Settings', 'brush'], ['users', 'Users & Roles', 'users'], ['audit', 'Activity Logs', 'log']]]
 ];
 const TITLES = Object.fromEntries(NAV.flatMap(g => g[1]).map(x => [x[0], x[1]]));
 
 /* ---------- helpers ---------- */
 function commit(why, msg) {
-  if (msg) { S.audit.unshift({ at: new Date().toISOString(), who: 'Marketing Admin (demo)', msg }); S.audit = S.audit.slice(0, 300); }
+  if (msg) { S.audit.unshift({ at: new Date().toISOString(), who: me() ? `${me().name} · ${A.ROLES[me().role].name}` : 'System', msg }); S.audit = S.audit.slice(0, 300); }
   GBM.save(S, why || 'edit'); refresh();
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 2600); }
-function modal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.add('on'); }
+function modal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.add('on'); setTimeout(guard); }
 function closeModal() { $('#modal').classList.remove('on'); $('#modalBody').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.dataset.close != null) closeModal(); });
 const byId = id => S.announcements.find(a => a.id === id);
@@ -51,7 +58,7 @@ function playlistSecs(pl, eligibleOnly) { return pl.items.map(byId).filter(a => 
 function renderNav() {
   const pend = S.announcements.filter(a => a.status === 'pending' && !a.deleted).length;
   $('#nav').innerHTML = `<div class="logo"><div><img src="logo.svg" alt="GBM">LIVE<small>Broadcast control · prototype</small></div></div>` + NAV.map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([id, l, ic, soon]) =>
-    `<button data-go="${id}" class="${view === id ? 'on' : ''}" ${soon ? 'disabled title="Planned for Phase 3"' : ''}><svg viewBox="0 0 24 24">${ICON[ic]}</svg>${l}${id === 'approvals' && pend ? `<span class="b">${pend}</span>` : ''}${soon ? '<span class="soon">Phase 3</span>' : ''}</button>`).join('')).join('');
+    `<button data-go="${id}" class="${view === id ? 'on' : ''}" ${soon ? 'disabled title="Planned for Phase 3"' : !canView(id) ? 'disabled title="Your role cannot open this page"' : ''}><svg viewBox="0 0 24 24">${ICON[ic]}</svg>${l}${id === 'approvals' && pend ? `<span class="b">${pend}</span>` : ''}${soon ? '<span class="soon">Phase 3</span>' : ''}</button>`).join('')).join('');
 }
 $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b && !b.disabled) go(b.dataset.go); });
 function go(v, opt) { view = v; if (v === 'create' && !(opt && opt.keep)) ui.wiz = null; if (v === 'approvals') { view = 'list'; ui.filter = 'pending'; } render(); scrollTo(0, 0); }
@@ -61,9 +68,9 @@ function setDir(b) { document.body.classList.toggle('dir-b', b); $('#dirA').clas
 $('#dirA').onclick = () => setDir(false); $('#dirB').onclick = () => setDir(true);
 try { setDir(localStorage.getItem('gbmlive.dir') !== 'a'); } catch (e) { setDir(true); }
 
-function render() { renderNav(); $('#pageTitle').textContent = TITLES[view] || (view === 'list' && ui.filter === 'pending' ? 'Approvals' : ''); $('#view').innerHTML = (V[view] || V.dashboard).html(); (V[view] || V.dashboard).after?.(); }
-function refresh() { renderNav(); const v = V[view] || V.dashboard; if (v.update) v.update(); else { const y = scrollY; $('#view').innerHTML = v.html(); v.after?.(); scrollTo(0, y); } }
-GBM.subscribe(m => { if (m.t !== 'state') return; S = GBM.load(); S.media = S.media || []; S.audit = S.audit || []; S.overrideHistory = S.overrideHistory || []; refresh(); });
+function render() { if (!me()) return showLogin(); hideLogin(); renderMe(); if (!canView(view)) { renderNav(); $('#pageTitle').textContent = TITLES[view] || ''; $('#view').innerHTML = noAccess(view); guard(); return; } renderNav(); $('#pageTitle').textContent = TITLES[view] || (view === 'list' && ui.filter === 'pending' ? 'Approvals' : ''); $('#view').innerHTML = (V[view] || V.dashboard).html(); (V[view] || V.dashboard).after?.(); guard(); }
+function refresh() { if (!me()) return render(); renderNav(); const v = V[view] || V.dashboard; if (v.update) v.update(); else { const y = scrollY; $('#view').innerHTML = v.html(); v.after?.(); scrollTo(0, y); } guard(); }
+GBM.subscribe(m => { if (m.t !== 'state') return; S = GBM.load(); normalize(); refresh(); });
 setInterval(() => { const v = V[view]; if (v && v.tick) v.tick(); }, 2000);
 
 /* ---------- views ---------- */
@@ -601,13 +608,156 @@ V.brand = {
   after() {
     $('#st_save').onclick = () => { const s = S.settings; s.introMode = $('#st_intro').value; s.upNext = $('#st_up').value === '1'; s.safeMargin = +$('#st_safe').value; s.audio = $('#st_audio').value === '1'; commit('edit', 'Updated playback settings'); toast('Saved'); };
     $('#st_logo').onchange = async e => { const f = e.target.files[0]; if (!f) return; if (f.type === 'image/svg+xml' && /<script|on\w+\s*=/i.test(await f.text())) return toast('That SVG contains scripts and was rejected'); S.settings.logoId = await GBM.mediaPut(f); commit('reset', 'Uploaded logo'); toast('Logo applied. Screens reload it on their next sync.'); };
-    $('#st_reset').onclick = () => { modal(`<h2>Reset demo data?</h2><p>Your edits, uploads references and the play log are cleared.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="rsGo">Reset</button></div>`); $('#rsGo').onclick = () => { S = GBM.reset(); S.media = []; S.audit = []; S.overrideHistory = []; closeModal(); toast('Demo data restored'); render(); }; };
+    $('#st_reset').onclick = () => { modal(`<h2>Reset demo data?</h2><p>Your edits, uploads references and the play log are cleared.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="rsGo">Reset</button></div>`); $('#rsGo').onclick = () => { S = GBM.reset(); normalize(); closeModal(); toast('Demo data restored'); render(); }; };
   }
 };
 
 V.audit = { html() { return `<div class="card scroll"><table class="stack"><thead><tr><th>When (Doha)</th><th>Who</th><th>Action</th></tr></thead><tbody>${S.audit.map(a => `<tr><td class="small">${fmtDT(a.at)}</td><td class="small">${esc(a.who)}</td><td>${esc(a.msg)}</td></tr>`).join('') || '<tr><td colspan="3"><div class="empty">No activity yet.</div></td></tr>'}</tbody></table></div>`; } };
 
+
+/* ---------- sign-in, roles, onboarding ---------- */
+const initials = n => String(n).replace(/\(.*\)/, '').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+function showLogin() {
+  let el = $('#login'); if (!el) { el = document.createElement('div'); el.id = 'login'; document.body.appendChild(el); }
+  const users = S.users.filter(u => u.active !== false);
+  el.innerHTML = `<div class="lg-card" role="dialog" aria-labelledby="lgT">
+    <div class="lg-brand"><img src="logo.svg" alt="GBM"><span>LIVE</span></div>
+    <h1 id="lgT">Sign in to GBM LIVE</h1>
+    <p class="muted">Broadcast control for GBM Qatar office screens.</p>
+    <button class="btn lg-ms" id="lgMs"><svg viewBox="0 0 21 21" width="18" height="18" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>Sign in with Microsoft</button>
+    <p class="small muted" id="lgMsNote">Uses your GBM Microsoft 365 account, so there is no separate GBM LIVE password. Switched on when the platform goes live.</p>
+    <div class="lg-sep"><span>Prototype demo accounts</span></div>
+    <div class="lg-users">${users.map(u => `<button class="lg-user" data-uid="${esc(u.id)}"><span class="av">${esc(initials(u.name))}</span><span class="t"><b>${esc(u.name)}</b><small>${esc(A.ROLES[u.role].name)} · ${esc(A.ROLES[u.role].desc)}</small></span></button>`).join('')}</div>
+    <p class="small muted">Demo accounts have no password and exist only in this browser. Each one shows what that role can and cannot do.</p>
+  </div>`;
+  el.style.display = 'flex'; document.body.classList.add('locked');
+  $('#lgMs').onclick = () => { $('#lgMsNote').innerHTML = '<b>Not connected yet.</b> Microsoft sign-in is added in Phase 3 once GBM IT registers the app in Entra ID. Use a demo account below for now.'; };
+  el.querySelectorAll('[data-uid]').forEach(b => b.onclick = () => {
+    const u = S.users.find(x => x.id === b.dataset.uid); A.signIn(u.id); u.lastSignIn = new Date().toISOString();
+    commit('edit', 'Signed in'); view = 'dashboard'; render(); afterSignIn();
+  });
+}
+function hideLogin() { const el = $('#login'); if (el) el.style.display = 'none'; document.body.classList.remove('locked'); }
+function renderMe() {
+  const u = me(); if (!u) return;
+  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(A.ROLES[u.role].name)}</small></span></button>`;
+  $('#meBtn').onclick = () => modal(`<h2>${esc(u.name)}</h2><p class="muted">${esc(u.email)}</p><p><span class="chip ok">${esc(A.ROLES[u.role].name)}</span></p><p>${esc(A.ROLES[u.role].desc)}</p>${permList(u)}
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close>Close</button><button class="btn ghost" id="meTour">Show welcome again</button><button class="btn" id="meOut">Sign out</button></div>`) || ($('#meOut').onclick = () => { commit('edit', 'Signed out'); A.signOut(); closeModal(); render(); }, $('#meTour').onclick = () => { closeModal(); tour(true); });
+}
+const PERM_LABEL = { 'content.edit': 'Create and edit announcements, playlists, ticker and media', 'content.approve': 'Approve, reject and verify announcements', 'content.delete': 'Delete and restore announcements', 'broadcast.breaking': 'Send breaking news and emergency alerts', 'screens.manage': 'Pair and configure TVs', 'settings.manage': 'Change brand and playback settings', 'users.manage': 'Invite people and change roles' };
+const permList = u => `<ul class="perms">${Object.keys(PERM_LABEL).map(p => `<li class="${A.can(u, p) ? 'y' : 'n'}">${A.can(u, p) ? '✓' : '✕'} ${PERM_LABEL[p]}</li>`).join('')}</ul>`;
+function noAccess(v) { return `<div class="card"><div class="empty"><h2>Your role can't open ${esc(TITLES[v] || 'this page')}</h2><p class="muted">You are signed in as ${esc(A.ROLES[me().role].name)}. Ask a Super Admin to change your role if you need it.</p><button class="btn" data-go="dashboard" onclick="this.blur()">Back to dashboard</button></div></div>`; }
+$('#view').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b && b.closest('#view')) go(b.dataset.go); });
+// Disable actions the signed-in role may not take. The server enforces the same rules in production.
+const ACTION_PERM = { approve: 'content.approve', reject: 'content.approve', verify: 'content.approve', edit: 'content.edit', dup: 'content.edit', submit: 'content.edit', hide: 'content.edit', del: 'content.delete', restore: 'content.delete' };
+function guard() {
+  if (!me()) return;
+  $$('[data-a]').forEach(b => { const p = ACTION_PERM[b.dataset.a]; if (p && !can(p)) { b.disabled = true; b.title = 'Your role cannot do this'; b.classList.add('nope'); } });
+  $('#quickNew').disabled = !can('content.edit'); $('#quickBreak').disabled = !can('broadcast.breaking');
+  $('#quickNew').title = can('content.edit') ? '' : 'Your role cannot create announcements'; $('#quickBreak').title = can('broadcast.breaking') ? '' : 'Only admins can send breaking news';
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.classList.contains('nope')) { e.stopImmediatePropagation(); e.preventDefault(); toast('Your role cannot do this'); } }, true);
+
+function afterSignIn() {
+  const u = me(); if (!u) return;
+  if (!S.settings.org && u.role === 'SUPER_ADMIN') return onboarding();
+  if (!S.settings.org) { toast('A Super Admin still needs to finish first-time setup'); }
+  if (!u.toured) tour();
+}
+function tour(force) {
+  const u = me(); if (!u || (u.toured && !force)) return;
+  const start = { SUPER_ADMIN: ['users', 'Invite your team'], BROADCAST_ADMIN: ['timeline', 'Open the broadcast timeline'], EDITOR: ['create', 'Create your first announcement'], APPROVER: ['approvals', 'Review pending items'], SCREEN_OPERATOR: ['screens', 'Pair a TV'], VIEWER: ['live', 'Watch the live screens'] }[u.role];
+  modal(`<h2>Welcome, ${esc(u.name.replace(/\s*\(demo\)/, ''))}</h2><p>You are a <b>${esc(A.ROLES[u.role].name)}</b>. ${esc(A.ROLES[u.role].desc)}</p>${permList(u)}
+    <p class="small muted">Pages you can't use are greyed out in the menu. Every change you make is recorded in Activity Logs under your name.</p>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close id="tourSkip">Got it</button><button class="btn" id="tourGo">${esc(start[1])}</button></div>`);
+  const done = () => { u.toured = true; GBM.save(S, 'edit'); };
+  $('#tourSkip').addEventListener('click', done);
+  $('#tourGo').onclick = () => { done(); closeModal(); go(start[0]); };
+}
+function onboarding() {
+  const o = { step: 0, name: 'GBM Qatar', tz: 'Asia/Qatar', langs: 'bi', screenName: 'Main Reception', screenLoc: 'Ground floor', concept: 'network', playlist: 'reception', invites: [] };
+  const steps = ['Organisation', 'Brand', 'First screen', 'Invite team', 'Done'];
+  const draw = () => {
+    const head = `<div class="ob-steps">${steps.map((t, i) => `<span class="${i === o.step ? 'on' : i < o.step ? 'done' : ''}">${i + 1}. ${t}</span>`).join('')}</div>`;
+    const body = [
+      () => `<h2>Set up GBM LIVE</h2><p class="muted">First-time setup. You can change all of this later in Brand & System Settings.</p>
+        <label>Organisation name<input type="text" id="obName" value="${esc(o.name)}"></label>
+        <label>Time zone<select id="obTz"><option value="Asia/Qatar" selected>Asia/Qatar (Doha, UTC+3)</option></select></label>
+        <label>Screen languages<select id="obLang"><option value="en">English</option><option value="ar">Arabic</option><option value="bi" selected>English and Arabic</option></select></label>`,
+      () => `<h2>Brand</h2><p class="muted">The official GBM logo and colours are already applied to every screen.</p>
+        <div class="ob-brand"><img src="logo.svg" alt="GBM logo"><span style="background:#6DBD4F"></span><span style="background:#2B3B93"></span><span style="background:#237C76"></span></div>
+        <p class="small muted">To change the logo later, open Brand & System Settings. Brand guidelines and corporate fonts can be added when GBM shares them.</p>`,
+      () => `<h2>Your first screen</h2><p class="muted">Name the first TV. Each screen has its own playlist and broadcast look.</p>
+        <label>Screen name<input type="text" id="obSN" value="${esc(o.screenName)}"></label>
+        <label>Location<input type="text" id="obSL" value="${esc(o.screenLoc)}"></label>
+        <label>Broadcast look<select id="obC">${['network', 'studio', 'minimal'].map(c => `<option value="${c}" ${o.concept === c ? 'selected' : ''}>${c[0].toUpperCase() + c.slice(1)}</option>`).join('')}</select></label>
+        <label>Playlist<select id="obP">${S.playlists.map(p => `<option value="${esc(p.id)}" ${o.playlist === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`,
+      () => `<h2>Invite your team</h2><p class="muted">Add the people who will run the channel. In production they sign in with their GBM Microsoft account; no passwords are created or sent.</p>
+        <div class="row"><input type="text" id="obIN" placeholder="Full name"><input id="obIE" placeholder="name@gbmqatar.com" type="email"><select id="obIR">${Object.entries(A.ROLES).filter(([k]) => k !== 'SUPER_ADMIN').map(([k, r]) => `<option value="${k}">${r.name}</option>`).join('')}</select><button class="btn ghost" id="obIA">Add</button></div>
+        <p class="small" id="obIErr" style="color:var(--red)"></p>
+        <ul class="perms">${o.invites.map(i => `<li class="y">${esc(i.name)} · ${esc(i.email)} · ${esc(A.ROLES[i.role].name)}</li>`).join('') || '<li class="n">Nobody added yet. You can skip this and invite people later.</li>'}</ul>`,
+      () => `<h2>You're ready</h2><p>${esc(o.name)} is set up. Point your first TV at this link:</p>
+        <p><code>${esc(location.href.replace(/index\.html.*$|\/?$/, '/').replace(/\/\/$/, '/'))}player.html?screen=${esc(o.screenId || 'reception')}</code></p>
+        <p class="small muted">The TV setup guide explains the kiosk app and the link for each screen.</p>`
+    ][o.step]();
+    const last = o.step === steps.length - 1;
+    modal(`${head}${body}<div class="row" style="justify-content:flex-end;margin-top:16px">${o.step && !last ? '<button class="btn ghost" id="obBack">Back</button>' : ''}<button class="btn" id="obNext">${last ? 'Go to dashboard' : o.step === 3 && !o.invites.length ? 'Skip for now' : 'Continue'}</button></div>`);
+    $('#obBack') && ($('#obBack').onclick = () => { o.step--; draw(); });
+    if (o.step === 3) $('#obIA').onclick = () => {
+      const name = $('#obIN').value.trim(), email = $('#obIE').value.trim().toLowerCase(), role = $('#obIR').value;
+      if (!name) return $('#obIErr').textContent = 'Enter a name.';
+      if (!A.validEmail(email)) return $('#obIErr').textContent = 'Enter a valid email address.';
+      if (S.users.some(u => u.email === email) || o.invites.some(u => u.email === email)) return $('#obIErr').textContent = 'That person is already on the list.';
+      o.invites.push({ name, email, role }); draw();
+    };
+    $('#obNext').onclick = () => {
+      if (o.step === 0) { o.name = $('#obName').value.trim() || 'GBM Qatar'; o.tz = $('#obTz').value; o.langs = $('#obLang').value; }
+      if (o.step === 2) {
+        o.screenName = $('#obSN').value.trim() || 'Main Reception'; o.screenLoc = $('#obSL').value.trim(); o.concept = $('#obC').value; o.playlist = $('#obP').value;
+        const sc = S.screens[0]; Object.assign(sc, { name: o.screenName, location: o.screenLoc, concept: o.concept, playlist: o.playlist }); o.screenId = sc.id;
+      }
+      if (o.step === 3) o.invites.forEach(i => S.users.push({ id: 'u_' + Math.random().toString(36).slice(2, 9), name: i.name, email: i.email, role: i.role, active: true, invited: true, lastSignIn: null, toured: false }));
+      if (o.step === steps.length - 2) { S.settings.org = { name: o.name, tz: o.tz, langs: o.langs, setupAt: new Date().toISOString(), setupBy: me().id }; me().toured = true; commit('edit', `Completed first-time setup${o.invites.length ? `, invited ${o.invites.length} ${o.invites.length === 1 ? 'person' : 'people'}` : ''}`); }
+      if (last) { closeModal(); return go('dashboard'); }
+      o.step++; draw();
+    };
+  };
+  draw();
+}
+
+V.users = {
+  html() {
+    const u = me(), supers = S.users.filter(x => x.role === 'SUPER_ADMIN' && x.active !== false).length;
+    return `<div class="card" style="margin-bottom:16px"><h2>Invite someone</h2>
+      <p class="muted small">People sign in with their GBM Microsoft 365 account once SSO is connected. No passwords are created or sent from GBM LIVE.</p>
+      <div class="row"><input type="text" id="uiN" placeholder="Full name"><input id="uiE" type="email" placeholder="name@gbmqatar.com"><select id="uiR">${Object.entries(A.ROLES).map(([k, r]) => `<option value="${k}" ${k === 'EDITOR' ? 'selected' : ''}>${r.name}</option>`).join('')}</select><button class="btn" id="uiAdd">Invite</button></div>
+      <p class="small" id="uiErr" style="color:var(--red)"></p></div>
+      <div class="card scroll"><table class="stack"><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in (Doha)</th><th></th></tr></thead><tbody>
+      ${S.users.map(x => { const self = x.id === u.id, lastSuper = x.role === 'SUPER_ADMIN' && supers <= 1 && x.active !== false;
+        return `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.email)}</div></td>
+        <td><select data-role="${esc(x.id)}" ${self || lastSuper ? 'disabled title="' + (self ? 'You cannot change your own role' : 'At least one Super Admin is required') + '"' : ''}>${Object.entries(A.ROLES).map(([k, r]) => `<option value="${k}" ${x.role === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select></td>
+        <td>${x.active === false ? chip(['Deactivated', 'bad']) : x.invited && !x.lastSignIn ? chip(['Invited', 'warn']) : chip(['Active', 'ok'])}${x.demo ? ' <span class="chip">Demo</span>' : ''}</td>
+        <td class="small">${fmtDT(x.lastSignIn)}</td>
+        <td>${self ? '<span class="small muted">You</span>' : `<button class="btn ghost sm" data-toggle="${esc(x.id)}" ${lastSuper ? 'disabled title="At least one Super Admin is required"' : ''}>${x.active === false ? 'Reactivate' : 'Deactivate'}</button>`}</td></tr>`; }).join('')}
+      </tbody></table></div>
+      <div class="card" style="margin-top:16px"><h2>What each role can do</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${Object.entries(A.ROLES).map(([k, r]) => `<div><b>${r.name}</b><p class="small muted">${r.desc}</p>${permList({ role: k, active: true })}</div>`).join('')}</div></div>`;
+  },
+  after() {
+    $('#uiAdd').onclick = () => {
+      const name = $('#uiN').value.trim(), email = $('#uiE').value.trim().toLowerCase(), role = $('#uiR').value;
+      if (!name) return $('#uiErr').textContent = 'Enter a name.';
+      if (!A.validEmail(email)) return $('#uiErr').textContent = 'Enter a valid email address.';
+      if (S.users.some(x => x.email === email)) return $('#uiErr').textContent = 'Someone with that email is already here.';
+      S.users.push({ id: 'u_' + Math.random().toString(36).slice(2, 9), name, email, role, active: true, invited: true, lastSignIn: null, toured: false });
+      commit('edit', `Invited ${name} as ${A.ROLES[role].name}`); render(); toast(`${name} invited`);
+    };
+    $$('[data-role]').forEach(s => s.onchange = () => { const x = S.users.find(y => y.id === s.dataset.role); const from = x.role; x.role = s.value; commit('edit', `Changed ${x.name} from ${A.ROLES[from].name} to ${A.ROLES[x.role].name}`); render(); });
+    $$('[data-toggle]').forEach(b => b.onclick = () => { const x = S.users.find(y => y.id === b.dataset.toggle); x.active = x.active === false; commit('edit', `${x.active ? 'Reactivated' : 'Deactivated'} ${x.name}`); render(); });
+  }
+};
+
 // Views holding forms or embedded players must not be rebuilt by background updates.
-['create', 'sim', 'motion', 'brand', 'media'].forEach(k => V[k].update = () => {});
+['create', 'sim', 'motion', 'brand', 'media', 'users'].forEach(k => V[k].update = () => {});
 render();
+if (me()) afterSignIn();
 }

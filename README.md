@@ -8,6 +8,7 @@ announcements with motion-graphic intros, breaking-news overrides, and a TV play
 | Part | State |
 | --- | --- |
 | `apps/prototype` | Approved design prototype (dashboard direction **B · Broadcast Dark**, broadcast look chosen **per screen**). Browser-only, demo data. |
+| Sign-in and roles | Prototype sign-in with six passwordless demo accounts (one per role), role permissions across the dashboard, Users & Roles page and first-run setup. Production uses Microsoft Entra ID; there are no local passwords. |
 | `packages/engine` | Scheduling and priority engine in TypeScript, with tests. |
 | `db/schema.prisma` | PostgreSQL schema for Phase 3. Not migrated against a database yet. |
 | `apps/api`, `apps/web`, `apps/tv` | Next steps (NestJS API, Next.js dashboard, Android TV player). |
