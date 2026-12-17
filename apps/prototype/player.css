@@ -295,3 +295,5 @@ body.cursor{cursor:default}
 .tg-btn{display:block;width:100%;margin-top:1.4vh;padding:1.5vh;font-size:clamp(16px,2.6vh,26px);font-weight:700;border-radius:12px;border:0;background:#6DBD4F;color:#06142B;cursor:pointer}
 .tg-btn.ghost{background:transparent;color:#E7EEF7;border:2px solid #24406a}
 .tg-err{color:#FF8A95;min-height:1.2em;font-size:clamp(13px,2vh,20px)}
+
+#soundhint{position:absolute;right:calc(var(--safe)*1%);top:130px;z-index:40;background:rgba(6,20,43,.88);border:2px solid var(--green);color:#fff;font-size:22px;font-weight:600;padding:12px 20px;border-radius:12px}

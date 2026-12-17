@@ -746,7 +746,7 @@ V.analytics = {
   tick() { const y = scrollY; $('#view').innerHTML = this.html(); this.after(); scrollTo(0, y); }
 };
 
-function musicCfg() { const m = Object.assign({ mode: 'off', volume: 35, under: 'duck', tracks: [] }, S.settings.music || {}); m.tracks = (m.tracks || []).slice(); return m; }
+function musicCfg() { const m = Object.assign({ mode: 'off', volume: 50, under: 'duck', tracks: [] }, S.settings.music || {}); m.tracks = (m.tracks || []).slice(); return m; }
 /* ----- media library ----- */
 V.media = {
   html() {

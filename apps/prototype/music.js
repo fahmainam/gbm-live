@@ -6,8 +6,8 @@
  */
 (function (global) {
   'use strict';
-  let ctx = null, out = null, master = null, timer = 0, nextT = 0, step = 0, el = null, trackIdx = 0;
-  let cfg = { mode: 'off', volume: 35, tracks: [] }, level = 1, playing = false, urlFor = null;
+  let meter = null, ctx = null, out = null, master = null, timer = 0, nextT = 0, step = 0, el = null, trackIdx = 0;
+  let blocked = false, cfg = { mode: 'off', volume: 50, tracks: [] }, level = 1, playing = false, urlFor = null;
   const BPM = 88, EIGHTH = 60 / BPM / 2;
   const midi = n => 440 * Math.pow(2, (n - 69) / 12);
   // Original progression in D major, two sections that alternate every 16 bars.
@@ -22,14 +22,14 @@
     const AC = global.AudioContext || global.webkitAudioContext; if (!AC) return null;
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = 0;
-    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3;
-    master.connect(comp); comp.connect(ctx.destination);
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = .01; comp.release.value = .25;
+    master.connect(comp); comp.connect(ctx.destination); meter = ctx.createAnalyser(); meter.fftSize = 2048; comp.connect(meter);
     // small generated room reverb
     const len = ctx.sampleRate * 2.6, ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4); }
     const rev = ctx.createConvolver(); rev.buffer = ir; const wet = ctx.createGain(); wet.gain.value = .28;
     out = ctx.createGain(); out.connect(master); out.connect(rev); rev.connect(wet); wet.connect(master);
-    ['pointerdown', 'keydown', 'touchstart'].forEach(e => global.addEventListener(e, () => { if (ctx.state === 'suspended' && playing) ctx.resume(); }, { passive: true }));
+    ['pointerdown', 'keydown', 'touchend', 'click'].forEach(e => global.addEventListener(e, () => { if (ctx.state !== 'running' && playing) ctx.resume().catch(() => {}); }, { passive: true }));
     return ctx;
   }
   function env(g, t, a, peak, d) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
@@ -75,7 +75,7 @@
   function target() { return playing ? (cfg.volume / 100) * level : 0; }
   function applyLevel(fade) {
     const v = target();
-    if (cfg.mode === 'builtin' && ctx) { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setTargetAtTime(v * 1.6, ctx.currentTime, fade || .6); }
+    if (cfg.mode === 'builtin' && ctx) { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setTargetAtTime(v * 4, ctx.currentTime, fade || .6); }
     if (cfg.mode === 'tracks' && el) {
       const from = el.volume, to = Math.min(1, v), t0 = performance.now(), ms = (fade || .6) * 2500;
       clearInterval(el._fade); el._fade = setInterval(() => { const k = Math.min(1, (performance.now() - t0) / ms); el.volume = from + (to - from) * k; if (k >= 1) clearInterval(el._fade); }, 50);
@@ -86,7 +86,7 @@
     if (!cfg.tracks.length || !urlFor) return;
     const t = cfg.tracks[trackIdx % cfg.tracks.length]; const u = await urlFor(t); if (!u) return;
     if (!el) { el = new Audio(); el.preload = 'auto'; el.onended = () => { trackIdx++; playTrack(); }; el.onerror = () => { trackIdx++; if (cfg.tracks.length > 1) setTimeout(playTrack, 1000); }; }
-    el.src = u; el.volume = 0; try { await el.play(); } catch (e) { const go = () => { el.play().catch(() => {}); }; global.addEventListener('pointerdown', go, { once: true }); global.addEventListener('keydown', go, { once: true }); }
+    el.src = u; el.volume = 0; blocked = false; try { await el.play(); } catch (e) { blocked = true; const go = () => { el.play().then(() => { blocked = false; }).catch(() => {}); }; ['pointerdown', 'keydown', 'touchend', 'click'].forEach(ev => global.addEventListener(ev, go, { once: true })); }
     applyLevel(1.5);
   }
   function stopAll() {
@@ -98,7 +98,7 @@
   const api = {
     // settings.music = { mode: 'off'|'builtin'|'tracks', volume: 0..100, tracks: [mediaRef] }
     configure(music, mediaURL) {
-      const next = Object.assign({ mode: 'off', volume: 35, tracks: [] }, music || {});
+      const next = Object.assign({ mode: 'off', volume: 50, tracks: [] }, music || {});
       urlFor = mediaURL || urlFor;
       const same = next.mode === cfg.mode && JSON.stringify((next.tracks || []).map(t => t.id)) === JSON.stringify((cfg.tracks || []).map(t => t.id));
       cfg = next;
@@ -111,7 +111,9 @@
     // 1 = full music level, 0.2 = dipped under a video, 0 = paused
     setLevel(l, fade) { if (l === level) return; level = l; applyLevel(fade); },
     stop: stopAll,
-    get state() { return { mode: cfg.mode, playing, level, suspended: !!(ctx && ctx.state === 'suspended') }; }
+    // loudness of what is playing right now, in dBFS (-100 = silence); for diagnostics
+    loudness() { if (cfg.mode === 'tracks') return el && !el.paused ? 0 : -100; if (!meter) return -100; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let s = 0; for (const x of d) s += x * x; const r = Math.sqrt(s / d.length); return r ? Math.round(20 * Math.log10(r)) : -100; },
+    get state() { return { mode: cfg.mode, playing, level, suspended: playing && level > 0 && ((cfg.mode === 'builtin' && !!ctx && ctx.state !== 'running') || (cfg.mode === 'tracks' && blocked)) }; }
   };
   global.GBMMusic = api;
 })(window);

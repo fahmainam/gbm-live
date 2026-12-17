@@ -345,6 +345,12 @@
     GBMMusic.setLevel(!hasSound || rule === 'keep' ? 1 : rule === 'pause' ? 0 : 0.2, hasSound ? .4 : 1);
   }
   applyConcept(); setMode(false); buildTicker(); heartbeatNow(); syncMusic();
+  // Browsers block sound until someone taps or presses a key; say so on screen instead of staying silent.
+  if (global_music_ok()) setInterval(() => {
+    const blockedNow = GBMMusic.state.suspended; let h = document.getElementById('soundhint');
+    if (blockedNow && !h) { h = document.createElement('div'); h.id = 'soundhint'; h.textContent = '🔇 Tap the screen or press OK to turn on the background music'; document.getElementById('stage').appendChild(h); }
+    if (!blockedNow && h) h.remove();
+  }, 1500);
   const useLogo = u => { window.GBM_LOGO_URL = u; document.documentElement.style.setProperty('--logo', `url("${u}")`); document.body.classList.add('haslogo'); };
   useLogo('logo.svg'); // official GBM logo (uploaded by GBM Marketing)
   if (GBM.load().settings.logoId) GBM.mediaURL(GBM.load().settings.logoId).then(u => { if (u) useLogo(u); });
