@@ -1,0 +1,8 @@
+// Cloudflare deploy config: serves the GBM LIVE prototype as static files (no server code).
+{
+  "name": "gbm-live",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./apps/prototype"
+  }
+}
