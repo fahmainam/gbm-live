@@ -1,0 +1,9 @@
+{
+  "name": "@gbm-live/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Broadcast scheduling and priority engine shared by the API, dashboard and TV player",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "node --test test/*.test.ts" }
+}

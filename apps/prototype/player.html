@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GBM LIVE player</title>
+<meta name="claude:search" content="Fullscreen television broadcast player for a corporate digital signage channel. Plays a scheduled playlist of announcements with cinematic animated introductions, a lower-third, a scrolling news ticker, a Doha clock and breaking news overrides.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="player.css">
+</head>
+<body class="c-network">
+<div id="vp"></div>
+<div id="stage">
+  <div id="visual"></div>
+  <div id="panel"></div>
+  <header id="top">
+    <div class="brand"><span class="gx-logo"><b>GBM</b><i></i></span><div class="chan">GBM LIVE<small>Corporate News &amp; Digital Broadcasting</small></div></div>
+    <div id="mode" class="mode"><i></i><span>SCHEDULED</span></div>
+    <div id="catchip" class="catchip"></div>
+    <div class="spacer"></div>
+    <div class="weather" title="Weather feed pending an approved source">Doha</div>
+    <div class="clock"><b id="time">--:--</b><span id="date"></span></div>
+  </header>
+  <div id="demo" class="demo-tag">DEMO CONTENT</div>
+  <div id="l3"></div>
+  <div id="upnext"><small>UP NEXT</small><div></div></div>
+  <div id="ticker"><div class="tk-label"><i></i><span id="tklabel">GBM NEWS</span></div><div class="tk-win"><div id="tktrack" class="tk-track"></div></div></div>
+  <div id="override"></div>
+  <div id="boot"><div style="text-align:center"><span class="gx-logo" style="font-size:120px"><b>GBM</b><i></i></span><div style="font-size:34px;letter-spacing:.5em;margin-top:20px;color:#7AC143">LIVE</div><div style="font-size:24px;opacity:.6;margin-top:40px">Connecting <span id="bootname"></span> · syncing playlist</div></div></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="core.js"></script>
+<script src="intros.js"></script>
+<script src="player.js"></script>
+</body>
+</html>

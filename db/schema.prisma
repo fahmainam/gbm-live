@@ -1,0 +1,256 @@
+// GBM LIVE database schema (PostgreSQL). Phase 3 core tables.
+// Times are stored in UTC; screens and the dashboard display Asia/Qatar.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  BROADCAST_ADMIN
+  EDITOR
+  APPROVER
+  SCREEN_OPERATOR
+  VIEWER
+}
+
+enum Priority {
+  P0
+  P1
+  P2
+  P3
+  P4
+}
+
+enum Status {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum Visibility {
+  INTERNAL
+  PUBLIC
+}
+
+enum Concept {
+  NETWORK
+  STUDIO
+  MINIMAL
+}
+
+model User {
+  id          String   @id @default(uuid())
+  entraOid    String   @unique // Microsoft Entra object id; no local passwords
+  email       String   @unique
+  displayName String
+  role        Role     @default(VIEWER)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  authored    Announcement[] @relation("author")
+  approvals   Approval[]
+  audit       AuditLog[]
+}
+
+model Category {
+  id            String  @id
+  name          String
+  nameAr        String?
+  color         String
+  accent        String?
+  introTemplate String  @default("network")
+  announcements Announcement[]
+}
+
+model Media {
+  id         String   @id @default(uuid())
+  blobPath   String   @unique
+  fileName   String
+  mimeType   String
+  bytes      Int
+  width      Int?
+  height     Int?
+  seconds    Float?
+  sha256     String   @unique // duplicate detection
+  visibility Visibility @default(INTERNAL)
+  uploadedBy String?
+  createdAt  DateTime @default(now())
+  usedBy     Announcement[]
+}
+
+model Announcement {
+  id           String     @id @default(uuid())
+  title        String
+  titleAr      String?
+  body         String?
+  bodyAr       String?
+  categoryId   String
+  category     Category   @relation(fields: [categoryId], references: [id])
+  priority     Priority   @default(P3)
+  status       Status     @default(DRAFT)
+  visibility   Visibility @default(INTERNAL) // never public unless chosen explicitly
+  durationSec  Float      @default(15)
+  playToEnd    Boolean    @default(false)
+  introEnabled Boolean    @default(true)
+  introTpl     String?
+  introSec     Float?
+  brandingOff  Boolean    @default(false)
+  tickerOn     Boolean    @default(true)
+  verified     Boolean    @default(false) // government items need a person to verify the source
+  verifiedBy   String?
+  startsAt     DateTime?
+  endsAt       DateTime?
+  hidden       Boolean    @default(false)
+  deletedAt    DateTime?
+  mediaId      String?
+  media        Media?     @relation(fields: [mediaId], references: [id])
+  authorId     String
+  author       User       @relation("author", fields: [authorId], references: [id])
+  targets      AnnouncementTarget[]
+  playlistIn   PlaylistItem[]
+  approvals    Approval[]
+  plays        PlayLog[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([status, startsAt, endsAt])
+}
+
+model AnnouncementTarget {
+  announcementId String
+  screenGroupId  String // "all" or a screen group id
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@id([announcementId, screenGroupId])
+}
+
+model Approval {
+  id             String   @id @default(uuid())
+  announcementId String
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  reviewerId     String
+  reviewer       User     @relation(fields: [reviewerId], references: [id])
+  decision       Status
+  note           String?
+  createdAt      DateTime @default(now())
+}
+
+model Playlist {
+  id        String   @id @default(uuid())
+  name      String
+  items     PlaylistItem[]
+  screens   Screen[]
+  updatedAt DateTime @updatedAt
+}
+
+model PlaylistItem {
+  playlistId     String
+  position       Int
+  announcementId String
+  playlist       Playlist     @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  announcement   Announcement @relation(fields: [announcementId], references: [id])
+
+  @@id([playlistId, position])
+}
+
+model ScreenGroup {
+  id      String   @id @default(uuid())
+  name    String
+  screens Screen[]
+}
+
+model Screen {
+  id          String    @id @default(uuid())
+  name        String
+  location    String?
+  groupId     String?
+  group       ScreenGroup? @relation(fields: [groupId], references: [id])
+  playlistId  String?
+  playlist    Playlist? @relation(fields: [playlistId], references: [id])
+  concept     Concept   @default(NETWORK) // chosen per screen
+  language    String    @default("both")
+  deviceKey   String?   @unique // hashed device token issued at pairing
+  pairedAt    DateTime?
+  lastSeenAt  DateTime?
+  appVersion  String?
+  plays       PlayLog[]
+}
+
+model PairingCode {
+  code      String   @id // short code shown on the TV
+  expiresAt DateTime
+  claimedBy String?
+}
+
+model Override {
+  id         String    @id @default(uuid())
+  priority   Priority  // P0 emergency or P1 breaking
+  title      String
+  titleAr    String?
+  message    String?
+  mode       String    @default("fullscreen")
+  targets    String[]
+  expiresAt  DateTime?
+  endedAt    DateTime?
+  createdBy  String
+  createdAt  DateTime  @default(now())
+  acks       OverrideAck[]
+}
+
+model OverrideAck {
+  overrideId String
+  screenId   String
+  ackAt      DateTime @default(now())
+  override   Override @relation(fields: [overrideId], references: [id], onDelete: Cascade)
+
+  @@id([overrideId, screenId])
+}
+
+model TickerItem {
+  id        String   @id @default(uuid())
+  text      String
+  textAr    String?
+  active    Boolean  @default(true)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  position  Int      @default(0)
+}
+
+model PlayLog {
+  id             BigInt   @id @default(autoincrement())
+  screenId       String
+  screen         Screen   @relation(fields: [screenId], references: [id])
+  announcementId String
+  announcement   Announcement @relation(fields: [announcementId], references: [id])
+  startedAt      DateTime
+  endedAt        DateTime?
+  status         String   // completed | skipped | failed | interrupted
+
+  @@index([screenId, startedAt])
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+}
+
+model Setting {
+  key   String @id
+  value Json
+}

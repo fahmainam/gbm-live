@@ -1,0 +1,13 @@
+{
+  "name": "gbm-live",
+  "private": true,
+  "version": "0.1.0",
+  "description": "GBM LIVE: corporate broadcasting and digital signage platform for GBM Qatar",
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "prototype": "npx --yes http-server apps/prototype -p 8080 -c-1"
+  }
+}
