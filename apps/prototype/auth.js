@@ -39,6 +39,13 @@ window.GBMAuth = (() => {
   const session = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) { return null; } };
   const signIn = id => localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: id, at: new Date().toISOString() }));
   const signOut = () => localStorage.removeItem(SESSION_KEY);
+  // Custom roles a Super Admin created live in settings.customRoles; merge them into ROLES.
+  const BUILT_IN = Object.keys(ROLES);
+  function syncRoles(settings) {
+    const custom = (settings && settings.customRoles) || {};
+    Object.keys(ROLES).forEach(k => { if (!BUILT_IN.includes(k) && !custom[k]) delete ROLES[k]; });
+    Object.entries(custom).forEach(([k, r]) => { if (/^CUSTOM_[A-Z0-9_]{1,40}$/.test(k) && r && r.name) ROLES[k] = { name: String(r.name), team: '', desc: String(r.desc || 'Custom role.'), custom: true }; });
+  }
   const validUsername = u => /^[a-z0-9._-]{3,40}$/.test(String(u || '').trim().toLowerCase());
-  return { ROLES, DEFAULT_ROLE_PERMS, ALL_PERMS, SUPER_LOCKED, HR_CATEGORIES, DEMO_USERS, permsFor, can, session, signIn, signOut, validUsername };
+  return { ROLES, BUILT_IN, syncRoles, DEFAULT_ROLE_PERMS, ALL_PERMS, SUPER_LOCKED, HR_CATEGORIES, DEMO_USERS, permsFor, can, session, signIn, signOut, validUsername };
 })();

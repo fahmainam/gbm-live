@@ -38,6 +38,12 @@ const ALL_PERMS = [...new Set(Object.values(DEFAULT_ROLE_PERMS).flat())];
 // Super Admins always keep these, so nobody can lock the organisation out.
 const SUPER_LOCKED = ['users.manage', 'settings.manage', 'publish.all'];
 
+// Built-in roles plus the custom roles a Super Admin created (settings.customRoles).
+export function roleNames(settings) {
+  const out = Object.assign({}, ROLE_NAMES);
+  for (const [k, r] of Object.entries((settings && settings.customRoles) || {})) if (/^CUSTOM_[A-Z0-9_]{1,40}$/.test(k) && r && r.name) out[k] = String(r.name).slice(0, 40);
+  return out;
+}
 export function permsFor(role, settings) {
   const custom = settings && settings.rolePerms && settings.rolePerms[role];
   let list = Array.isArray(custom) ? custom.filter(p => ALL_PERMS.includes(p)) : (DEFAULT_ROLE_PERMS[role] || []);
@@ -114,7 +120,7 @@ export class Hub extends DurableObject {
       if (!ses) return fail(401, 'Please sign in.');
       const { user, sess, tokenHash } = ses;
 
-      if (path === '/me' && m === 'GET') return json({ user: this.pub(user), perms: permsFor(user.role, (await this.getState()).data.settings), kind: sess.kind, device: sess.deviceId || null, roles: ROLE_NAMES });
+      if (path === '/me' && m === 'GET') return json({ user: this.pub(user), perms: permsFor(user.role, (await this.getState()).data.settings), kind: sess.kind, device: sess.deviceId || null, roles: roleNames((await this.getState()).data.settings) });
       if (path === '/password' && m === 'POST') return this.changePassword(req, user, tokenHash);
       if (user.mustChange) return fail(403, 'Change your temporary password first.');
 
@@ -132,7 +138,7 @@ export class Hub extends DurableObject {
       if (path === '/publish' && m === 'POST') return this.publish(req, user, perms, st);
       if (path === '/media' && m === 'POST') { if (!can('content.edit') && !can('content.hr') && !can('settings.manage')) return fail(403, 'Your role cannot upload media.'); return this.mediaPut(req, user); }
       if (path === '/users' && m === 'GET' && !can('users.manage')) return fail(403, 'Only Super Admins manage users.');
-      if (path === '/users' && m === 'GET') return json({ users: (await this.users()).map(u => this.pub(u)), roles: ROLE_NAMES, defaults: DEFAULT_ROLE_PERMS, hrCategories: HR_CATEGORIES });
+      if (path === '/users' && m === 'GET') return json({ users: (await this.users()).map(u => this.pub(u)), roles: roleNames(st.data.settings), defaults: DEFAULT_ROLE_PERMS, hrCategories: HR_CATEGORIES });
       if (path === '/users' && m === 'POST') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.createUser(req, user); }
       const um = path.match(/^\/users\/([a-z0-9_]+)(\/reset)?$/);
       if (um && m === 'PATCH') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.updateUser(req, user, um[1]); }
@@ -153,7 +159,7 @@ export class Hub extends DurableObject {
   pub(u) { return { id: u.id, name: u.name, username: u.username, role: u.role, active: u.active !== false, timelines: u.timelines || [], createdAt: u.createdAt, lastSignIn: u.lastSignIn || null, mustChange: !!u.mustChange }; }
   async audit(who, msg) {
     const st = await this.getState(); const a = st.data.audit || [];
-    a.unshift({ at: new Date().toISOString(), who: who ? `${who.name} · ${ROLE_NAMES[who.role] || who.role}` : 'System', msg });
+    a.unshift({ at: new Date().toISOString(), who: who ? `${who.name} · ${roleNames(st.data.settings)[who.role] || who.role}` : 'System', msg });
     st.data.audit = a.slice(0, 500); st.version++; await this.ctx.storage.put('state', st); this.notify({ t: 'state', version: st.version });
   }
 
@@ -264,11 +270,12 @@ export class Hub extends DurableObject {
     if (!String(b.name || '').trim()) return fail(400, 'Enter a name.');
     if (!validUsername(username)) return fail(400, 'Usernames use 3 to 40 letters, numbers, dots, dashes or underscores.');
     if (users.some(u => u.username === username)) return fail(409, 'That username is taken.');
-    if (!ROLE_NAMES[b.role]) return fail(400, 'Choose a role.');
+    const names = roleNames((await this.getState()).data.settings);
+    if (!names[b.role]) return fail(400, 'Choose a role.');
     const user = { id: 'u_' + randHex(6), name: String(b.name).trim().slice(0, 80), username, role: b.role, active: true, timelines: Array.isArray(b.timelines) ? b.timelines.slice(0, 20).map(String) : [], createdAt: new Date().toISOString(), mustChange: true };
     const password = tempPassword(); await this.setPassword(user, password);
     users.push(user); await this.ctx.storage.put('users', users);
-    await this.audit(admin, `Created ${ROLE_NAMES[user.role]} account “${user.username}” for ${user.name}`);
+    await this.audit(admin, `Created ${names[user.role]} account “${user.username}” for ${user.name}`);
     return json({ user: this.pub(user), tempPassword: password });
   }
 
@@ -276,12 +283,12 @@ export class Hub extends DurableObject {
     const b = await req.json().catch(() => ({})); const users = await this.users(); const u = users.find(x => x.id === id);
     if (!u) return fail(404, 'No such user.');
     const supers = users.filter(x => x.role === 'SUPER_ADMIN' && x.active !== false);
-    const changes = [];
+    const changes = []; const names = roleNames((await this.getState()).data.settings);
     if (b.role !== undefined && b.role !== u.role) {
-      if (!ROLE_NAMES[b.role]) return fail(400, 'Unknown role.');
+      if (!names[b.role]) return fail(400, 'Unknown role.');
       if (u.id === admin.id) return fail(400, 'You cannot change your own role.');
       if (u.role === 'SUPER_ADMIN' && supers.length <= 1) return fail(400, 'At least one Super Admin is required.');
-      changes.push(`role ${ROLE_NAMES[u.role]} → ${ROLE_NAMES[b.role]}`); u.role = b.role;
+      changes.push(`role ${names[u.role] || u.role} → ${names[b.role]}`); u.role = b.role;
     }
     if (b.active !== undefined && !!b.active !== (u.active !== false)) {
       if (u.id === admin.id) return fail(400, 'You cannot deactivate yourself.');
@@ -324,8 +331,13 @@ export class Hub extends DurableObject {
     if (!first) {
       const why = this.checkChange(prev, next, user, perms); if (why) return fail(403, why);
     } else if (!perms.includes('settings.manage')) return fail(403, 'A Super Admin must open the dashboard first.');
+    const gone = Object.keys((prev.settings || {}).customRoles || {}).filter(k => !((next.settings || {}).customRoles || {})[k]);
+    if (gone.length) {
+      const inUse = (await this.users()).filter(u => gone.includes(u.role));
+      if (inUse.length) return fail(409, `That role is still used by ${inUse.map(u => u.name).join(', ')}. Give them another role first.`);
+    }
     next.audit = prev.audit || [];
-    if (Array.isArray(b.auditAdd)) for (const msg of b.auditAdd.slice(0, 5)) next.audit.unshift({ at: new Date().toISOString(), who: `${user.name} · ${ROLE_NAMES[user.role]}`, msg: String(msg).slice(0, 200) });
+    if (Array.isArray(b.auditAdd)) for (const msg of b.auditAdd.slice(0, 5)) next.audit.unshift({ at: new Date().toISOString(), who: `${user.name} · ${roleNames(prev.settings)[user.role] || user.role}`, msg: String(msg).slice(0, 200) });
     next.audit = next.audit.slice(0, 500);
     const out = { version: (st.version || 0) + 1, data: next };
     await this.ctx.storage.put('state', out);
@@ -345,7 +357,7 @@ export class Hub extends DurableObject {
       const a = Object.assign({}, prev.settings), z = Object.assign({}, next.settings);
       const motionOnly = same(Object.assign({}, a, { motion: 0 }), Object.assign({}, z, { motion: 0 }));
       if (!(can('settings.manage') || (motionOnly && can('content.edit')))) return 'Your role cannot change settings.';
-      if (!same(a.rolePerms, z.rolePerms) && !can('users.manage')) return 'Only Super Admins change role permissions.';
+      if ((!same(a.rolePerms, z.rolePerms) || !same(a.customRoles, z.customRoles)) && !can('users.manage')) return 'Only Super Admins change roles and permissions.';
     }
     if (!same(prev.override, next.override) && !can('broadcast.breaking')) return 'Your role cannot send breaking news.';
     if (!same(prev.screens, next.screens) && !can('screens.manage') && !can('content.edit')) return 'Your role cannot change screens.';

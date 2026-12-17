@@ -7,7 +7,7 @@ const C = GBM.CATEGORIES;
 const R = GBM.remote, SERVER = R.on;
 let S = GBM.load();
 const A = GBMAuth;
-function normalize() { S.media = S.media || []; S.audit = S.audit || []; S.overrideHistory = S.overrideHistory || []; S.screens = S.screens || []; if (!SERVER && (!S.users || !S.users.length || S.users.some(u => !A.ROLES[u.role]))) S.users = A.DEMO_USERS.map(u => Object.assign({}, u)); S.settings.org = S.settings.org || null; }
+function normalize() { S.media = S.media || []; S.audit = S.audit || []; S.overrideHistory = S.overrideHistory || []; S.screens = S.screens || []; if (!SERVER && (!S.users || !S.users.length || S.users.some(u => !A.ROLES[u.role]))) S.users = A.DEMO_USERS.map(u => Object.assign({}, u)); S.settings.org = S.settings.org || null; A.syncRoles(S.settings); }
 normalize();
 const me = () => { if (SERVER) return R.user && !R.user.mustChange ? R.user : null; const ss = A.session(); const u = ss && S.users.find(x => x.id === ss.userId); return u && u.active !== false ? u : null; };
 const can = p => A.can(me(), p, S.settings);
@@ -946,9 +946,9 @@ V.users = {
         <td class="small">${fmtDT(x.lastSignIn)}</td>
         <td><div class="row" style="gap:4px">${SERVER ? `<button class="btn ghost sm" data-reset="${esc(x.id)}">Reset password</button>` : ''}${self ? '<span class="small muted">You</span>' : `<button class="btn ghost sm" data-toggle="${esc(x.id)}" ${lastSuper ? 'disabled title="At least one Super Admin is required"' : ''}>${x.active === false ? 'Reactivate' : 'Deactivate'}</button>`}</div></td></tr>`; }).join('')}
       </tbody></table></div>
-      <div class="card" style="margin-top:16px"><h2>What each role can do</h2>
-      <p class="muted small">Tick a box to give a role more access, for example to let HR Admins publish their own timelines. Super Admins always keep account, settings and Publish all rights.</p>
-      <div class="scroll"><table class="stack"><thead><tr><th>Permission</th>${Object.entries(A.ROLES).map(([k, r]) => `<th>${r.name}</th>`).join('')}</tr></thead><tbody>
+      <div class="card" style="margin-top:16px"><div class="row" style="justify-content:space-between"><h2 style="margin:0">What each role can do</h2>${can('users.manage') ? '<button class="btn ghost" id="rNew">New role</button>' : ''}</div>
+      <p class="muted small">Tick a box to give a role more access, for example to let HR Admins publish their own timelines. Super Admins always keep account, settings and Publish all rights. Roles you create can be deleted once nobody has them.</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>Permission</th>${Object.entries(A.ROLES).map(([k, r]) => `<th>${esc(r.name)}${r.custom ? `<div><span class="chip">Custom</span> <button class="btn ghost sm" data-rdel="${esc(k)}" style="color:var(--red)">Delete</button></div>` : ''}</th>`).join('')}</tr></thead><tbody>
       ${A.ALL_PERMS.map(p => `<tr><td class="small">${PERM_LABEL[p]}</td>${Object.keys(A.ROLES).map(k => { const has = A.permsFor(k, S.settings).includes(p); const locked = k === 'SUPER_ADMIN' && A.SUPER_LOCKED.includes(p); return `<td><input type="checkbox" data-rp="${k}" value="${p}" ${has ? 'checked' : ''} ${locked ? 'disabled title="Always on for Super Admins"' : ''} aria-label="${esc(A.ROLES[k].name)}: ${esc(PERM_LABEL[p])}"></td>`; }).join('')}</tr>`).join('')}
       </tbody></table></div>
       <div class="row" style="justify-content:flex-end;margin-top:12px">${Object.keys(rp).length ? '<button class="btn ghost" id="rpReset">Back to defaults</button>' : ''}<button class="btn" id="rpSave">Save permissions</button></div></div>`;
@@ -984,7 +984,31 @@ V.users = {
       const rp = {}; Object.keys(A.ROLES).forEach(k => { rp[k] = $$(`[data-rp="${k}"]:checked`).map(c => c.value); });
       S.settings.rolePerms = rp; commit('edit', 'Changed role permissions'); toast('Permissions saved. People see the change the next time their page loads.'); render();
     };
-    if ($('#rpReset')) $('#rpReset').onclick = () => { delete S.settings.rolePerms; commit('edit', 'Reset role permissions to defaults'); toast('Back to the default permissions'); render(); };
+    if ($('#rNew')) $('#rNew').onclick = () => {
+      modal(`<h2>New role</h2><p class="muted small">Give it a name, then tick what it may do in the permissions table and press Save permissions. Assign it to people from the Role column.</p>
+        <label>Role name<input type="text" id="rnN" maxlength="40" placeholder="e.g. Finance Editor"></label><label>What it is for (optional)<input type="text" id="rnD" maxlength="120"></label>
+        <label>Start with the permissions of<select id="rnF"><option value="">No permissions</option>${Object.entries(A.ROLES).filter(([k]) => k !== 'SUPER_ADMIN').map(([k, r]) => `<option value="${k}">${esc(r.name)}</option>`).join('')}</select></label>
+        <p class="small" id="rnErr" style="color:var(--red)"></p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="rnGo">Create role</button></div>`);
+      $('#rnGo').onclick = () => {
+        const name = $('#rnN').value.trim(); if (!name) return $('#rnErr').textContent = 'Give the role a name.';
+        if (Object.values(A.ROLES).some(r => r.name.toLowerCase() === name.toLowerCase())) return $('#rnErr').textContent = 'A role with that name already exists.';
+        let key = 'CUSTOM_' + (name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'ROLE'); while (A.ROLES[key]) key += '_2';
+        S.settings.customRoles = Object.assign({}, S.settings.customRoles, { [key]: { name, desc: $('#rnD').value.trim() } });
+        S.settings.rolePerms = Object.assign({}, S.settings.rolePerms, { [key]: $('#rnF').value ? A.permsFor($('#rnF').value, S.settings).filter(p => !A.SUPER_LOCKED.includes(p)) : [] });
+        A.syncRoles(S.settings); closeModal(); commit('edit', `Created the role “${name}”`); toast('Role created. Tick its permissions below, then Save permissions.'); render();
+      };
+    };
+    $$('[data-rdel]').forEach(b => b.onclick = () => {
+      const k = b.dataset.rdel, r = A.ROLES[k]; const users = SERVER ? self.list : S.users; const using = users.filter(u => u.role === k);
+      if (using.length) return modal(`<h2>“${esc(r.name)}” is still in use</h2><p>${esc(using.map(u => u.name).join(', '))} ${using.length === 1 ? 'has' : 'have'} this role. Give ${using.length === 1 ? 'them' : 'each of them'} another role first, then delete it.</p><div class="row" style="justify-content:flex-end"><button class="btn" data-close>OK</button></div>`);
+      modal(`<h2>Delete the role “${esc(r.name)}”?</h2><p>Nobody has this role, so nothing else changes. You can create it again later.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="rdGo">Delete role</button></div>`);
+      $('#rdGo').onclick = () => {
+        const cr = Object.assign({}, S.settings.customRoles); delete cr[k]; S.settings.customRoles = cr;
+        if (S.settings.rolePerms) { const rp = Object.assign({}, S.settings.rolePerms); delete rp[k]; S.settings.rolePerms = rp; }
+        A.syncRoles(S.settings); closeModal(); commit('edit', `Deleted the role “${r.name}”`); toast('Role deleted'); render();
+      };
+    });
+    if ($('#rpReset')) $('#rpReset').onclick = () => { const keep = Object.fromEntries(Object.entries(S.settings.rolePerms || {}).filter(([k]) => !A.BUILT_IN.includes(k))); if (Object.keys(keep).length) S.settings.rolePerms = keep; else delete S.settings.rolePerms; commit('edit', 'Reset role permissions to defaults'); toast('Back to the default permissions'); render(); };
   }
 };
 
