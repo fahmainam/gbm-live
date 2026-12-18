@@ -92,7 +92,7 @@ function readCookie(req, name) {
 }
 const DASH_COOKIE = 'gbm_dash', TV_COOKIE = 'gbm_tv';
 const DASH_TTL = 12 * 3600, TV_TTL = 180 * 24 * 3600;
-const CHUNK = 1024 * 1024, MAX_MEDIA = 60 * 1024 * 1024;
+const CHUNK = 1024 * 1024, MAX_MEDIA = 60 * 1024 * 1024, MAX_BIG = 300 * 1024 * 1024, PART = 4 * CHUNK;
 const MEDIA_TYPES = /^(image\/(png|jpeg|webp|svg\+xml)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|x-m4a|aac|ogg|wav|x-wav))$/;
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -138,7 +138,12 @@ export class Hub extends DurableObject {
       if (path === '/preview/feed' && m === 'GET') { const id = url.searchParams.get('device'); const tvs = (await this.ctx.storage.get('tvs')) || {}; if (!tvs[id]) return fail(404, 'No such TV.'); const owner = (await this.users()).find(u => u.id === tvs[id].userId) || user; return this.tvFeed(owner, { deviceId: id }); }
       if (path === '/state' && m === 'PUT') return this.putState(req, user, perms, st);
       if (path === '/publish' && m === 'POST') return this.publish(req, user, perms, st);
-      if (path === '/media' && m === 'POST') { if (!can('content.edit') && !can('content.hr') && !can('settings.manage')) return fail(403, 'Your role cannot upload media.'); return this.mediaPut(req, user); }
+      if (path === '/media' || path.startsWith('/media/upload')) { if (!can('content.edit') && !can('content.hr') && !can('settings.manage')) return fail(403, 'Your role cannot upload media.'); }
+      if (path === '/media' && m === 'POST') return this.mediaPut(req, user);
+      if (path === '/media/upload' && m === 'POST') return this.uploadStart(req, user);
+      const upm = path.match(/^\/media\/upload\/(md_[a-f0-9]{16})(\/done)?$/);
+      if (upm && m === 'PUT' && !upm[2]) return this.uploadPart(req, user, upm[1], +url.searchParams.get('part'));
+      if (upm && m === 'POST' && upm[2]) return this.uploadDone(user, upm[1]);
       if (path === '/users' && m === 'GET' && !can('users.manage')) return fail(403, 'Only Super Admins manage users.');
       if (path === '/users' && m === 'GET') return json({ users: (await this.users()).map(u => this.pub(u)), roles: roleNames(st.data.settings), defaults: DEFAULT_ROLE_PERMS, hrCategories: HR_CATEGORIES });
       if (path === '/users' && m === 'POST') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.createUser(req, user); }
@@ -631,6 +636,41 @@ export class Hub extends DurableObject {
     await this.ctx.storage.put('mmeta:' + id, { id, name, type, size: buf.length, chunks: n, by: user.id, at: new Date().toISOString() });
     return json({ id, url: '/api/media/' + id, size: buf.length, type, name });
   }
+  /* Large files arrive in 4 MB parts, so no single request is too big for Cloudflare or the hub's memory. */
+  async uploadStart(req, user) {
+    const b = await req.json().catch(() => ({})); const type = String(b.type || ''), size = +b.size || 0;
+    if (!MEDIA_TYPES.test(type) || type === 'image/svg+xml') return fail(415, 'Use PNG, JPG, WebP, MP4, WebM, MOV, MP3, M4A, OGG or WAV files.');
+    if (size <= 0 || size > MAX_BIG) return fail(413, 'Files can be up to 300 MB. Please compress the video and try again.');
+    // Clear out uploads that were started over a day ago and never finished.
+    const old = await this.ctx.storage.list({ prefix: 'mup:' }); const cut = Date.now() - 864e5;
+    for (const [k, u] of old) if (u.started < cut) await this.dropUpload(k.slice(4), u);
+    const id = 'md_' + randHex(8); const parts = Math.ceil(size / PART);
+    await this.ctx.storage.put('mup:' + id, { id, name: String(b.name || 'upload').slice(0, 120), type, size, parts, got: [], by: user.id, started: Date.now() });
+    return json({ id, partSize: PART, parts });
+  }
+  async uploadPart(req, user, id, part) {
+    const u = await this.ctx.storage.get('mup:' + id); if (!u || u.by !== user.id) return fail(404, 'That upload has expired. Please start again.');
+    if (!Number.isInteger(part) || part < 0 || part >= u.parts) return fail(400, 'Bad part number.');
+    const want = part === u.parts - 1 ? u.size - part * PART : PART;
+    const len = +req.headers.get('content-length') || 0; if (len > PART) return fail(413, 'Part too large.');
+    const buf = new Uint8Array(await req.arrayBuffer()); if (buf.length !== want) return fail(400, 'That part arrived incomplete. Please try again.');
+    const base = part * (PART / CHUNK);
+    for (let i = 0; i * CHUNK < buf.length; i++) await this.ctx.storage.put(`mchunk:${id}:${base + i}`, buf.slice(i * CHUNK, (i + 1) * CHUNK));
+    if (!u.got.includes(part)) { u.got.push(part); await this.ctx.storage.put('mup:' + id, u); }
+    return json({ ok: true, part });
+  }
+  async uploadDone(user, id) {
+    const u = await this.ctx.storage.get('mup:' + id); if (!u || u.by !== user.id) return fail(404, 'That upload has expired. Please start again.');
+    if (u.got.length !== u.parts) return fail(400, `Only ${u.got.length} of ${u.parts} parts arrived. Please try again.`);
+    await this.ctx.storage.put('mmeta:' + id, { id, name: u.name, type: u.type, size: u.size, chunks: Math.ceil(u.size / CHUNK), by: user.id, at: new Date().toISOString() });
+    await this.ctx.storage.delete('mup:' + id);
+    return json({ id, url: '/api/media/' + id, size: u.size, type: u.type, name: u.name });
+  }
+  async dropUpload(id, u) {
+    const keys = []; for (let i = 0; i < Math.ceil(u.size / CHUNK); i++) keys.push(`mchunk:${id}:${i}`);
+    for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128));
+    await this.ctx.storage.delete('mup:' + id);
+  }
   async mediaGet(req, id) {
     if (!/^md_[a-f0-9]{16}$/.test(id)) return fail(404, 'Not found');
     if (!(await this.session(req, 'dash')) && !(await this.session(req, 'tv'))) return fail(401, 'Please sign in.');
@@ -639,14 +679,19 @@ export class Hub extends DurableObject {
     const rm = range && range.match(/bytes=(\d*)-(\d*)/);
     if (rm) { if (rm[1]) start = +rm[1]; if (rm[2]) end = Math.min(+rm[2], meta.size - 1); if (!rm[1] && rm[2]) { start = meta.size - +rm[2]; end = meta.size - 1; } status = 206; }
     if (start > end || start >= meta.size) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${meta.size}` } });
-    const out = new Uint8Array(end - start + 1); let off = 0;
-    for (let i = Math.floor(start / CHUNK); i <= Math.floor(end / CHUNK); i++) {
-      const c = await this.ctx.storage.get(`mchunk:${id}:${i}`); const cs = i * CHUNK;
-      const a = Math.max(start, cs) - cs, z = Math.min(end, cs + c.length - 1) - cs + 1; out.set(c.subarray(a, z), off); off += z - a;
-    }
-    const h = { 'content-type': meta.type, 'content-length': String(out.length), 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' };
+    // Stream the pieces one at a time, so a large video never sits whole in memory.
+    const storage = this.ctx.storage; let i = Math.floor(start / CHUNK); const last = Math.floor(end / CHUNK);
+    const body = new ReadableStream({
+      async pull(ctl) {
+        if (i > last) return ctl.close();
+        const c = await storage.get(`mchunk:${id}:${i}`); const cs = i * CHUNK; i++;
+        if (!c) return ctl.error(new Error('missing piece'));
+        ctl.enqueue(c.subarray(Math.max(start, cs) - cs, Math.min(end, cs + c.length - 1) - cs + 1));
+      }
+    });
+    const h = { 'content-type': meta.type, 'content-length': String(end - start + 1), 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' };
     if (meta.type === 'image/svg+xml') h['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'";
     if (status === 206) h['content-range'] = `bytes ${start}-${end}/${meta.size}`;
-    return new Response(out, { status, headers: h });
+    return new Response(body, { status, headers: h });
   }
 }

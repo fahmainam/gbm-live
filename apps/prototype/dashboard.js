@@ -390,14 +390,16 @@ async function handleFiles(files) {
   for (const f of files.slice(0, GAL_MAX)) {
     const ok = /^(image\/(png|jpeg|webp|svg\+xml)|video\/(mp4|quicktime|webm))$/.test(f.type);
     if (!ok) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)}: this format is not supported yet.</span>`; continue; }
-    if (f.size > 500 * 1048576) { msg.textContent = `${f.name} is larger than 500 MB.`; continue; }
+    if (f.size > 300 * 1048576) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)} is larger than 300 MB. Please compress it (a 1080p video for TVs is usually well under 100 MB) and try again.</span>`; continue; }
     if (f.type === 'image/svg+xml') { const t = await f.text(); if (/<script|on\w+\s*=|javascript:|<foreignObject/i.test(t)) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)} contains scripts and was rejected.</span>`; continue; } }
     const dup = S.media.find(m => m.name === f.name && m.size === f.size);
     if (dup) { const n = addMedia(w, dup); notes.push(n || `${f.name} is already in the library, so the existing copy is used.`); continue; }
     msg.textContent = `Uploading ${f.name}…`;
     const kind = f.type.startsWith('video') ? 'video' : 'image'; const url = URL.createObjectURL(f);
     const meta = await new Promise(r => { if (kind === 'image') { const i = new Image(); i.onload = () => r({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => r({ w: 0, h: 0 }); i.src = url; } else { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => r({ w: v.videoWidth, h: v.videoHeight, dur: v.duration }); v.onerror = () => r({ w: 0, h: 0 }); v.src = url; } });
-    let id; try { id = await GBM.mediaPut(f); } catch (e) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)}: ${esc(e.message)}</span>`; continue; }
+    const big = f.size > 8 * 1048576, mb = (f.size / 1048576).toFixed(0);
+    if (big) msg.textContent = `Uploading ${f.name} (${mb} MB)… 0%`;
+    let id; try { id = await GBM.mediaPut(f, p => { msg.textContent = `Uploading ${f.name} (${mb} MB)… ${Math.round(p * 100)}%`; }); } catch (e) { msg.innerHTML = `<span style="color:var(--red)">${esc(f.name)}: ${esc(e.message)}</span>`; continue; }
     const m = { id, kind, name: f.name, size: f.size, type: f.type, w: meta.w, h: meta.h, dur: meta.dur, at: new Date().toISOString() };
     S.media.push(m); const note = addMedia(w, m);
     const lo = Math.min(meta.w, meta.h), hi = Math.max(meta.w, meta.h);

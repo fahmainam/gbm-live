@@ -222,7 +222,8 @@
     if (!dbp) dbp = new Promise((res, rej) => { const r = indexedDB.open('gbmlive-media', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     return dbp;
   }
-  async function mediaPut(blob) {
+  async function mediaPut(blob, onProgress) {
+    if (remote.on && blob.size > 8 * 1048576 && blob.type !== 'image/svg+xml') return bigUpload(blob, onProgress);
     if (remote.on) {
       const r = await fetch('/api/media', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': blob.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(blob.name || 'upload'), 'x-gbm-client': remote.kind }, body: blob });
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Upload failed'); return j.id;
@@ -230,6 +231,21 @@
     const id = uid('med'); const d = await db();
     await new Promise((res, rej) => { const tx = d.transaction('m', 'readwrite'); tx.objectStore('m').put(blob, id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
     return id;
+  }
+  // Large files go up in parts (each retried up to 3 times), so big videos are not cut off.
+  async function bigUpload(blob, onProgress) {
+    const hd = { 'content-type': 'application/json', 'x-gbm-client': remote.kind };
+    const call = async (url, opt) => { const r = await fetch(url, Object.assign({ credentials: 'same-origin' }, opt)); const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Upload failed (' + r.status + ')'); e.status = r.status; throw e; } return j; };
+    const s = await call('/api/media/upload', { method: 'POST', headers: hd, body: JSON.stringify({ name: blob.name || 'upload', type: blob.type, size: blob.size }) });
+    for (let p = 0; p < s.parts; p++) {
+      const part = blob.slice(p * s.partSize, Math.min(blob.size, (p + 1) * s.partSize));
+      for (let tries = 1; ; tries++) {
+        try { await call(`/api/media/upload/${s.id}?part=${p}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'x-gbm-client': remote.kind }, body: part }); break; }
+        catch (e) { if (tries >= 3 || (e.status && e.status < 500 && e.status !== 408 && e.status !== 429)) throw e; await new Promise(r => setTimeout(r, 1500 * tries)); }
+      }
+      if (onProgress) onProgress((p + 1) / s.parts);
+    }
+    return (await call(`/api/media/upload/${s.id}/done`, { method: 'POST', headers: hd })).id;
   }
   const urlCache = {};
   async function mediaURL(id) {
