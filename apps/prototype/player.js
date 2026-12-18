@@ -173,7 +173,7 @@
   function renderChrome(a, upcoming) {
     const cat = GBM.CATEGORIES[a.category] || GBM.CATEGORIES.corporate; const L = lang();
     const st = document.documentElement.style; st.setProperty('--cat', cat.color); st.setProperty('--acc', cat.accent === '#FFFFFF' ? '#fff' : cat.accent);
-    $('#catchip').textContent = L === 'ar' ? cat.ar : cat.name; $('#catchip').style.visibility = a.category === 'channel' ? 'hidden' : 'visible';
+    $('#catchip').textContent = L === 'ar' ? cat.ar : cat.name; $('#catchip').style.visibility = a.category === 'channel' || a.hideCat ? 'hidden' : 'visible';
     layoutClasses(a);
     $('#top').style.opacity = a.brandingOff ? 0 : 1;
     $('#ticker').classList.toggle('itemoff', a.ticker === false);
@@ -181,7 +181,7 @@
     const l3 = $('#l3'); l3.classList.remove('on');
     const hasMedia = GBM.mediaList(a).length > 0;
     l3.classList.toggle('side', $('#visual').classList.contains('tall'));
-    l3.classList.toggle('compact', $('#visual').classList.contains('gallery'));
+    l3.classList.toggle('compact', $('#visual').classList.contains('gallery') || !!a.hideCat);
     const wantL3 = !textHidden(a) && a.layout !== 'fullscreen' && concept() === 'network' && (hasMedia || !['ident', 'joiner', 'countdown', 'visitor'].includes(a.type)) && hasMedia;
     if (wantL3) {
       l3.innerHTML = `<div class="l3-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div><div class="l3-body" ${L === 'ar' ? 'dir="rtl"' : ''}><h1>${esc(T(a, 'title'))}</h1><p>${esc(T(a, 'subtitle'))}</p><div class="meta"><span>${esc(a.department || '')}</span><span>${esc(a.source || '')}</span><span>${GBM.dohaDate(new Date(a.publishedAt || a.createdAt), 'en')}</span></div></div>${a.qr ? `<div class="qr">${qrSVG(a.qr)}<small>Scan to learn more</small></div>` : ''}`;
@@ -189,7 +189,7 @@
     }
     // side panel (concepts 2 & 3)
     const pn = $('#panel');
-    pn.innerHTML = `<div class="p-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div><h1 ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'title'))}</h1>${L !== 'ar' && a.titleAr ? `<div class="p-ar">${esc(a.titleAr)}</div>` : ''}<p ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'subtitle'))}</p>${a.description && a.type !== 'joiner' ? `<p>${esc(a.description)}</p>` : ''}
+    pn.innerHTML = `${a.hideCat ? '' : `<div class="p-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div>`}<h1 ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'title'))}</h1>${L !== 'ar' && a.titleAr ? `<div class="p-ar">${esc(a.titleAr)}</div>` : ''}<p ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'subtitle'))}</p>${a.description && a.type !== 'joiner' ? `<p>${esc(a.description)}</p>` : ''}
       <div class="p-meta">${esc([a.department, a.source].filter(Boolean).join(' · '))}</div>
       ${a.qr ? `<div class="p-qr">${qrSVG(a.qr)}<span>Scan to learn more</span></div>` : ''}
       <div class="p-next"><small>COMING UP</small><ul>${upcoming.slice(0, 3).map(n => `<li><i style="background:${(GBM.CATEGORIES[n.category] || {}).accent}"></i>${esc(n.title)}</li>`).join('')}</ul></div>`;
