@@ -91,7 +91,7 @@ document.addEventListener('click', e => {
   if (!e.target.closest('[data-testplayer]')) return;
   const tls = SERVER ? myTimelines() : S.playlists;
   modal(`<h2>Test player</h2><p class="small muted">Opens a new tab that plays a timeline the way a TV would${SERVER ? ': the last published version' : ''}, with video sound and background music. It does not appear under Screen Management.</p>
-    <label>Timeline<select id="tpTl">${tls.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+    <label>Timeline<select id="tpTl">${tls.map(p => `<option value="${esc(p.id)}" ${p.id === ui.pl ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label>Look<select id="tpLook"><option value="network">News Network</option><option value="studio">Studio Split</option><option value="minimal">Minimal Corporate</option></select></label>
     <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tpGo">Open test player</button></div>`);
   $('#tpGo').onclick = () => { const tl = $('#tpTl').value, lk = $('#tpLook').value; window.open(`player.html?test&${SERVER ? 'timeline' : 'playlist'}=${encodeURIComponent(tl)}&concept=${lk}`, '_blank'); closeModal(); };
@@ -442,10 +442,10 @@ V.timeline = {
         ${hr ? '' : `<button class="btn sm ghost" data-t="copy">Copy</button><button class="btn sm ghost" data-t="paste" ${ui.clip.length ? '' : 'disabled'}>Paste</button><button class="btn sm ghost" data-t="dup">Duplicate</button>
         <button class="btn sm ghost" data-t="hide">Hide / unhide</button>`}<button class="btn sm ghost" data-t="remove">Remove from timeline</button>
         <button class="btn sm ghost" id="tAdd">Add item</button>${hr ? '' : '<button class="btn sm ghost" id="tSaveAs">Copy as new timeline</button>'}${!hr && S.playlists.length > 1 && pl.id !== 'main' ? '<button class="btn sm ghost" id="tDel" style="color:var(--red)">Delete timeline</button>' : ''}<button class="btn sm" id="tPreview">Preview timeline</button></div>
+      ${publishCard(pl)}
       <div class="tl"><div style="min-width:${all * z + 200}px"><div class="tl-ruler">${ticks.join('')}</div><div class="tl-track" id="track">${blocks}</div></div></div>
       <div class="legend" style="margin-top:12px"><span>Use ◀ ▶ on a block to move it one place, ⇤ ⇥ to send it first or last, or drag blocks · select a block and press ← → (Alt+← → for first/last) · drag a block's right edge to change its duration · click to select, Shift-click for several · Delete key removes · Ctrl+Z / Ctrl+Y</span></div>
       <div class="legend" style="margin-top:8px"><span><span class="sw" style="background:repeating-linear-gradient(135deg,rgba(63,193,224,.5) 0 3px,transparent 3px 6px)"></span> intro</span><span>dashed amber = in the timeline but not eligible now (scheduled, expired, draft…)</span><span>striped = hidden</span>${hr ? '<span>greyed = not yours to move</span>' : ''}</div></div>
-      ${publishCard(pl)}
       <div class="card" style="margin-top:16px"><h2>Running order</h2><div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Content</th><th>Intro</th><th>Display</th><th>Starts at (loop)</th><th>State</th></tr></thead><tbody>${(() => { let t = 0; return pl.items.map((id, i) => { const a = byId(id); if (!a) return ''; const why = GBM.whyNot(a, Date.now()); const st = why ? '—' : GBM.fmtDur(t); if (!why) t += GBM.itemSeconds(a); return `<tr><td>${String(i + 1).padStart(2, '0')}</td><td>${esc(a.title)}</td><td>${a.intro.enabled ? a.intro.duration + ' s' : '—'}</td><td>${a.playToEnd ? 'to end' : a.duration + ' s'}</td><td>${st}</td><td>${chip(statusOf(a))}</td></tr>`; }).join(''); })()}</tbody></table></div></div>`;
   },
   snap() { const pl = S.playlists.find(p => p.id === ui.pl); ui.undo.push(JSON.stringify({ items: pl.items, anns: S.announcements.map(a => [a.id, a.duration, a.hidden]) })); ui.undo = ui.undo.slice(-50); ui.redo = []; },
@@ -454,6 +454,7 @@ V.timeline = {
   after() {
     const self = this; const pl = S.playlists.find(p => p.id === ui.pl); if (!pl || !$('#plSel')) return; const hr = !can('content.edit');
     if ($('#tPublish')) $('#tPublish').onclick = () => publishTimeline(pl);
+    $$('[data-tlok]').forEach(b => b.onclick = () => { const a = byId(b.dataset.tlok); if (!a) return; a.status = 'approved'; a.publishedAt = new Date().toISOString(); commit('edit', `Approved “${a.title}”`); toast(SERVER ? 'Approved. Press Publish this order to send it to TVs.' : 'Approved'); });
     if ($('#plAud')) $('#plAud').onchange = e => { pl.audience = e.target.value; commit('edit', `Set the audience of “${pl.name}” to ${audLabel(pl.audience)}`); };
     if ($('#tNew')) $('#tNew').onclick = () => {
       modal(`<h2>New timeline</h2><p class="muted small">A timeline is the running order one group of TVs plays. Assign it to TV accounts under Users &amp; Roles.</p><label>Name<input type="text" id="ntn" maxlength="60" placeholder="e.g. Finance floor"></label><label>Audience<select id="nta">${AUD.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
@@ -517,13 +518,22 @@ V.timeline = {
 document.addEventListener('keydown', e => V.timeline.key(e));
 function publishCard(pl) {
   const tvs = S.screens.filter(s => s.playlist === pl.id);
-  if (!SERVER) return `<div class="card pubcard" style="margin-top:16px"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">Publish</h2><p class="small muted" style="margin:4px 0 0">In this preview, changes reach screens straight away. On the hosted site, TVs keep showing the last published version until someone presses Publish here.</p></div><button class="btn" disabled>Publish this timeline</button></div></div>`;
+  const ok = [], skip = [];
+  pl.items.forEach(id => { const a = byId(id); if (!a) return; const why = GBM.whyNot(a, Date.now()); (why ? skip : ok).push([a, why]); });
+  const canOk = can('content.approve');
+  const fix = (a, why) => canOk && ['draft', 'awaiting approval'].includes(why) && !(a.category === 'government' && !a.verified) ? ` <button class="btn sm" data-tlok="${a.id}">Approve so it plays</button>` : '';
+  const why2 = w => ({ draft: 'draft, not approved yet', 'awaiting approval': 'waiting for approval', hidden: 'hidden', scheduled: 'scheduled for later', expired: 'expired', 'unverified source': 'government source not verified yet', rejected: 'rejected' })[w] || w;
+  const order = `<div class="pc-order"><b>${SERVER ? 'TVs and the Test player play' : 'Screens play'} in this order (${ok.length}):</b> ${ok.length ? ok.map(([a], i) => `<span class="pc-n"><i>${i + 1}</i>${esc(a.title || 'Untitled')}</span>`).join('') : '<span class="muted">nothing is ready to play</span>'}</div>
+    ${skip.length ? `<div class="pc-skip"><b>Skipped (${skip.length}), in the timeline but not playing:</b><ul>${skip.map(([a, w]) => `<li>${esc(a.title || 'Untitled')} · <span class="muted">${esc(why2(w))}</span>${fix(a, w)}</li>`).join('')}</ul></div>` : ''}`;
+  if (!SERVER) return `<div class="pubcard pc"><div class="pc-st ok">✓ In this preview, changes reach screens straight away.</div>${order}</div>`;
   const p = pubInfo(pl.id) || {}; const canPub = can('publish.timeline') || can('publish.all');
-  const st = !p.at ? ['Never published', 'warn'] : p.dirty ? ['Changes not on TVs yet', 'warn'] : ['Live on TVs', 'ok'];
-  return `<div class="card pubcard" style="margin-top:16px"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">Publish “${esc(pl.name)}”</h2>
-    <p class="small muted" style="margin:6px 0 0">${chip(st)} ${p.at ? 'Last published ' + fmtDT(p.at) + ' by ' + esc(p.by) : ''}</p>
-    <p class="small muted" style="margin:4px 0 0">${tvs.length ? `Plays on ${tvs.length} TV${tvs.length === 1 ? '' : 's'}: ${tvs.map(s => esc(s.name)).join(', ')}` : 'No signed-in TV plays this timeline yet.'}</p></div>
-    ${canPub ? `<button class="btn ${p.dirty || !p.at ? '' : 'ghost'}" id="tPublish">Publish this timeline</button>` : '<span class="small muted">A Broadcast Admin or Super Admin publishes this timeline.</span>'}</div></div>`;
+  const saving = R.timer || R.pushing;
+  const st = saving ? ['busy', 'Saving your changes…'] : !p.at ? ['warn', 'This timeline has never been published. TVs show nothing from it yet.'] : p.dirty ? ['warn', `Your changes are saved, but TVs still play the version published ${fmtDT(p.at)}. Press Publish this order to send them.`] : ['ok', `✓ Live: TVs play exactly this order. Published ${fmtDT(p.at)} by ${esc(p.by)}.`];
+  return `<div class="pubcard pc ${st[0]}"><div class="row" style="justify-content:space-between;align-items:center;gap:10px">
+    <div class="pc-st ${st[0]}">${st[1]}</div>
+    <div class="row" style="gap:8px">${canPub ? `<button class="btn ${p.dirty || !p.at ? '' : 'ghost'}" id="tPublish" ${saving ? 'disabled' : ''}>${p.dirty || !p.at ? 'Publish this order' : 'Publish again'}</button>` : '<span class="small muted">A Broadcast Admin or Super Admin publishes this timeline.</span>'}<button class="btn ghost" data-testplayer>▶ Test player</button></div></div>
+    ${order}
+    <p class="small muted" style="margin:6px 0 0">${tvs.length ? `Plays on ${tvs.length} TV${tvs.length === 1 ? '' : 's'}: ${tvs.map(s => esc(s.name)).join(', ')}` : 'No signed-in TV plays this timeline yet.'}</p></div>`;
 }
 V.timeline.update = V.timeline.tick;
 
@@ -963,9 +973,11 @@ if ($('#pubAll')) $('#pubAll').onclick = () => {
   $('#paGo').onclick = async () => { $('#paGo').disabled = true; await R.flush(); const r = await R.publish(); closeModal(); if (!r.ok) return toast(r.data.error || 'Publish failed'); toast('Published to every TV'); refresh(); };
 };
 async function publishTimeline(pl) {
+  const b = $('#tPublish'); if (b) { b.disabled = true; b.textContent = 'Publishing…'; }
   await R.flush(); const r = await R.publish(pl.id);
-  if (!r.ok) return toast(r.data.error || 'Publish failed');
-  toast(`“${pl.name}” is live on its TVs`); refresh();
+  if (!r.ok) { refresh(); return toast(r.data.error || 'Publish failed'); }
+  const n = pl.items.filter(id => !GBM.whyNot(byId(id), Date.now())).length;
+  toast(`Published. TVs on “${pl.name}” now play these ${n} items in this order.`); refresh();
 }
 
 function afterSignIn() {

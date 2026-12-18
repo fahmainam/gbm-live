@@ -256,7 +256,7 @@
         if (!list.length) { await fallback(8); continue; }
         if (idx >= list.length) idx = 0;
         const a = list[idx]; const upcoming = list.slice(idx + 1).concat(list.slice(0, idx + 1)).filter(x => x.id !== a.id);
-        cur = a; heartbeatNow();
+        cur = a; heartbeatNow(); if (TEST) testInfo(list, idx, a);
         const start = Date.now(); let status = 'completed';
         // 1. intro
         const mode = state.settings.introMode;
@@ -307,6 +307,14 @@
     GBM.logPlay({ ann: a.id, title: a.title, screen: SCREEN, start: new Date(start).toISOString(), end: new Date().toISOString(), secs: Math.round((Date.now() - start) / 100) / 10, status });
   }
 
+  // Test player: a small label that says which published copy is playing and where in the order it is.
+  let testPubAt = TEST ? GBM.remote.publishedAt : null, testNote = '';
+  function testInfo(list, i, a) {
+    let el = $('#testinfo'); if (!el) { el = document.createElement('div'); el.id = 'testinfo'; document.body.appendChild(el); }
+    const at = GBM.remote.publishedAt ? GBM.dohaDate(new Date(GBM.remote.publishedAt), 'en') + ' ' + new Date(GBM.remote.publishedAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Qatar', hour: '2-digit', minute: '2-digit' }) : '';
+    el.innerHTML = `<b>TEST</b> ${testNote ? `<span class="tn">${esc(testNote)}</span> · ` : ''}Published ${esc(at)} · <b>${i + 1} of ${list.length}</b> · ${esc(a.title || 'Untitled')}`;
+    testNote = '';
+  }
   /* ---------- heartbeat / acks / live updates ---------- */
   function heartbeatNow() {
     if (PREVIEW || EMBED || TEST) return;
@@ -323,6 +331,8 @@
     const pl = state.playlists.find(p => p.id === screenCfg().playlist); const bpl = before.playlists.find(p => p.id === (before.screens.find(s => s.id === SCREEN) || {}).playlist);
     const reordered = JSON.stringify(pl && pl.items) !== JSON.stringify(bpl && bpl.items);
     tickerSig = ''; buildTicker(ovShown && o && o.mode === 'scroll' ? o.title : undefined);
+    // Test player: a new Publish starts the order again from item 1, so the new order is easy to check.
+    if (TEST && GBM.remote.publishedAt && GBM.remote.publishedAt !== testPubAt) { testPubAt = GBM.remote.publishedAt; idx = 0; testNote = 'New version published, starting from item 1'; const f = interrupt.fire; interrupt = newInterrupt(); f(); heartbeatNow(); return; }
     if (changedOverride || curGone || msg.why === 'reset' || msg.why === 'jump' || (PREVIEW && msg.why === 'edit')) {
       if (msg.why === 'jump' && state._jump && state._jump.screen === SCREEN) { const L = GBM.eligible(state, screenCfg().playlist, Date.now(), SCREEN); idx = Math.max(0, L.findIndex(x => x.id === state._jump.id)); }
       const f = interrupt.fire; interrupt = newInterrupt(); f();
