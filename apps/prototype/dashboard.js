@@ -7,6 +7,9 @@ const C = GBM.CATEGORIES;
 const R = GBM.remote, SERVER = R.on;
 let S = GBM.load();
 const A = GBMAuth;
+// A deleted announcement leaves every timeline; where it was is kept so Restore can put it back.
+function takeOffTimelines(a) { const from = []; S.playlists.forEach(p => { const i = p.items.indexOf(a.id); if (i >= 0) { from.push([p.id, i]); p.items = p.items.filter(x => x !== a.id); } }); if (from.length) a.deletedFrom = (a.deletedFrom || []).concat(from); }
+function putBackOnTimelines(a) { (a.deletedFrom || []).forEach(([pid, i]) => { const p = S.playlists.find(x => x.id === pid); if (p && !p.items.includes(a.id)) p.items.splice(Math.min(i, p.items.length), 0, a.id); }); a.deletedFrom = []; }
 function normalize() { S.media = S.media || []; S.audit = S.audit || []; S.overrideHistory = S.overrideHistory || []; S.screens = S.screens || []; if (!SERVER && (!S.users || !S.users.length || S.users.some(u => !A.ROLES[u.role]))) S.users = A.DEMO_USERS.map(u => Object.assign({}, u)); S.settings.org = S.settings.org || null; A.syncRoles(S.settings); }
 normalize();
 const me = () => { if (SERVER) return R.user && !R.user.mustChange ? R.user : null; const ss = A.session(); const u = ss && S.users.find(x => x.id === ss.userId); return u && u.active !== false ? u : null; };
@@ -216,8 +219,8 @@ V.list = {
       if (act === 'preview') return previewModal(a.id);
       if (act === 'edit') { ui.wiz = JSON.parse(JSON.stringify(a)); ui.step = 1; return go('create', { keep: true }); }
       if (act === 'hide') { a.hidden = !a.hidden; commit('edit', `${a.hidden ? 'Hid' : 'Unhid'} “${a.title}”`); return toast(a.hidden ? 'Hidden from playback (not deleted)' : 'Back in playback'); }
-      if (act === 'del') { a.deleted = true; a.deletedAt = new Date().toISOString(); commit('edit', `Deleted “${a.title}”`); return toast('Moved to Deleted. You can restore it.'); }
-      if (act === 'restore') { a.deleted = false; commit('edit', `Restored “${a.title}”`); return toast('Restored'); }
+      if (act === 'del') { a.deleted = true; a.deletedAt = new Date().toISOString(); takeOffTimelines(a); commit('edit', `Deleted “${a.title}”`); return toast('Deleted and taken off its timelines. You can restore it.'); }
+      if (act === 'restore') { const back = (a.deletedFrom || []).length; a.deleted = false; putBackOnTimelines(a); commit('edit', `Restored “${a.title}”`); return toast(back ? 'Restored to its timelines' : 'Restored'); }
       if (act === 'approve') { a.status = 'approved'; a.publishedAt = new Date().toISOString(); commit('edit', `Approved “${a.title}”`); return toast('Approved'); }
       if (act === 'submit') { a.status = 'pending'; commit('edit', `Submitted “${a.title}” for approval`); return toast('Submitted for approval'); }
       if (act === 'verify') { a.verified = true; commit('edit', `Verified source for “${a.title}”`); return toast('Source marked verified'); }
@@ -433,15 +436,15 @@ V.timeline = {
     if (!pl) return '<div class="card"><div class="empty">No timelines are assigned to you yet. Ask a Super Admin to assign one under Users &amp; Roles.</div></div>';
     ui.pl = pl.id; const hr = !can('content.edit');
     const on = online(); const playing = new Set(S.screens.filter(s => s.playlist === pl.id && on[s.id]).map(s => on[s.id].ann));
-    const z = ui.zoom; let acc = 0;
+    const z = ui.zoom; let acc = 0; let pn = 0; const playNo = {}; pl.items.forEach((id, i) => { if (!GBM.whyNot(byId(id), Date.now())) playNo[i] = ++pn; });
     const blocks = pl.items.map((id, i) => {
       const a = byId(id); if (!a) return '';
       const why = GBM.whyNot(a, Date.now()); const secs = GBM.itemSeconds(a); const intro = a.intro && a.intro.enabled ? a.intro.duration : 0;
       const c = C[a.category]; acc += why ? 0 : secs; const lock = hr && !HRC.includes(a.category);
       return `<div class="blk${lock ? ' lock' : ''} ${ui.sel.has(i) ? 'sel' : ''} ${a.hidden ? 'hid' : ''} ${why && !a.hidden ? 'inel' : ''} ${playing.has(a.id) ? 'now' : ''}" draggable="${lock ? 'false' : 'true'}" data-i="${i}" style="width:${Math.max(110, secs * z)}px" title="${esc(a.title)}${why ? ' — not playing: ' + why : ''}">
         <div class="cb" style="background-color:${c.color};border-bottom:2px solid ${c.accent}"></div>
-        <div class="in">${intro ? `<div class="intro" style="width:${Math.max(16, intro * z)}px">INTRO ${intro}s</div>` : ''}<div class="bd"><b>${esc(a.title)}</b><span class="t">${String(i + 1).padStart(2, '0')} · ${a.duration}s${a.playToEnd ? ' · to end' : ''}</span><span class="small muted">${why ? esc(why) : esc(c.name)}</span></div></div>
-        ${lock ? '' : `<div class="mv" role="group" aria-label="Move ${esc(a.title)}"><button data-mv="first" data-mi="${i}" title="Move to first" ${i === 0 ? 'disabled' : ''}>&#x21E4;</button><button data-mv="-1" data-mi="${i}" title="Move earlier" ${i === 0 ? 'disabled' : ''}>&#x25C0;</button><span>${i + 1}/${pl.items.length}</span><button data-mv="1" data-mi="${i}" title="Move later" ${i === pl.items.length - 1 ? 'disabled' : ''}>&#x25B6;</button><button data-mv="last" data-mi="${i}" title="Move to last" ${i === pl.items.length - 1 ? 'disabled' : ''}>&#x21E5;</button></div>`}
+        <div class="in">${intro ? `<div class="intro" style="width:${Math.max(16, intro * z)}px">INTRO ${intro}s</div>` : ''}<div class="bd"><b>${esc(a.title)}</b><span class="t">${playNo[i] ? `<b class="pno" title="Plays ${playNo[i]} of ${pn}">▶ ${playNo[i]}</b>` : '<b class="pno off" title="Does not play">not playing</b>'} · ${a.duration}s${a.playToEnd ? ' · to end' : ''}</span><span class="small muted">${why ? esc(why) : esc(c.name)}</span></div></div>
+        ${lock ? '' : `<div class="mv" role="group" aria-label="Move ${esc(a.title)}"><button data-mv="first" data-mi="${i}" title="Move to first" ${i === 0 ? 'disabled' : ''}>&#x21E4;</button><button data-mv="-1" data-mi="${i}" title="Move earlier" ${i === 0 ? 'disabled' : ''}>&#x25C0;</button><span title="Play position">${playNo[i] ? `${playNo[i]}/${pn}` : '–'}</span><button data-mv="1" data-mi="${i}" title="Move later" ${i === pl.items.length - 1 ? 'disabled' : ''}>&#x25B6;</button><button data-mv="last" data-mi="${i}" title="Move to last" ${i === pl.items.length - 1 ? 'disabled' : ''}>&#x21E5;</button></div>`}
         ${playing.has(a.id) ? '<span class="nowtag">ON AIR</span>' : ''}${lock ? '' : `<div class="rs" data-rs="${i}" title="Drag to change duration"></div>`}</div>`;
     }).join('');
     const total = playlistSecs(pl, true), all = playlistSecs(pl, false);
@@ -467,7 +470,9 @@ V.timeline = {
   cur() { const pl = S.playlists.find(p => p.id === ui.pl); return JSON.stringify({ items: pl.items, anns: S.announcements.map(a => [a.id, a.duration, a.hidden]) }); },
   after() {
     const self = this; const pl = S.playlists.find(p => p.id === ui.pl); if (!pl || !$('#plSel')) return; const hr = !can('content.edit');
+    if (!hr && can('content.delete')) { const dead = S.announcements.filter(a => a.deleted && S.playlists.some(p => p.items.includes(a.id))); if (dead.length) { dead.forEach(takeOffTimelines); ui.sel.clear(); commit('edit', `Took ${dead.length} deleted announcement${dead.length === 1 ? '' : 's'} off the timelines`); toast(`${dead.length} deleted announcement${dead.length === 1 ? ' was' : 's were'} taken off the timelines`); return render(); } }
     if ($('#tPublish')) $('#tPublish').onclick = () => publishTimeline(pl);
+    $$('[data-plfirst]').forEach(b => b.onclick = () => { const i = pl.items.indexOf(b.dataset.plfirst); if (i > 0) self.moveTo(i, 0); });
     $$('[data-tlok]').forEach(b => b.onclick = () => { const a = byId(b.dataset.tlok); if (!a) return; a.status = 'approved'; a.publishedAt = new Date().toISOString(); commit('edit', `Approved “${a.title}”`); toast(SERVER ? 'Approved. Press Publish this order to send it to TVs.' : 'Approved'); });
     if ($('#plAud')) $('#plAud').onchange = e => { pl.audience = e.target.value; commit('edit', `Set the audience of “${pl.name}” to ${audLabel(pl.audience)}`); };
     if ($('#tNew')) $('#tNew').onclick = () => {
@@ -537,7 +542,7 @@ function publishCard(pl) {
   const canOk = can('content.approve');
   const fix = (a, why) => canOk && ['draft', 'awaiting approval'].includes(why) && !(a.category === 'government' && !a.verified) ? ` <button class="btn sm" data-tlok="${a.id}">Approve so it plays</button>` : '';
   const why2 = w => ({ draft: 'draft, not approved yet', 'awaiting approval': 'waiting for approval', hidden: 'hidden', scheduled: 'scheduled for later', expired: 'expired', 'unverified source': 'government source not verified yet', rejected: 'rejected' })[w] || w;
-  const order = `<div class="pc-order"><b>${SERVER ? 'TVs and the Test player play' : 'Screens play'} in this order (${ok.length}):</b> ${ok.length ? ok.map(([a], i) => `<span class="pc-n"><i>${i + 1}</i>${esc(a.title || 'Untitled')}</span>`).join('') : '<span class="muted">nothing is ready to play</span>'}</div>
+  const order = `<div class="pc-order"><b>${SERVER ? 'TVs and the Test player play' : 'Screens play'} in this order (${ok.length}):</b> ${ok.length ? ok.map(([a], i) => `<span class="pc-n"><i>${i + 1}</i><em>${esc(a.title || 'Untitled')}</em>${i && (can('content.edit') || HRC.includes(a.category)) ? `<button class="pc-first" data-plfirst="${a.id}" title="Play this first">⇤ first</button>` : ''}</span>`).join('') : '<span class="muted">nothing is ready to play</span>'}</div>
     ${skip.length ? `<div class="pc-skip"><b>Skipped (${skip.length}), in the timeline but not playing:</b><ul>${skip.map(([a, w]) => `<li>${esc(a.title || 'Untitled')} · <span class="muted">${esc(why2(w))}</span>${fix(a, w)}</li>`).join('')}</ul></div>` : ''}`;
   if (!SERVER) return `<div class="pubcard pc"><div class="pc-st ok">✓ In this preview, changes reach screens straight away.</div>${order}</div>`;
   const p = pubInfo(pl.id) || {}; const canPub = can('publish.timeline') || can('publish.all');
