@@ -175,11 +175,22 @@ V.list = {
   html() {
     const F = [['all', 'All'], ['onair', 'On air'], ['scheduled', 'Scheduled'], ['pending', 'Pending approval'], ['draft', 'Drafts'], ['hidden', 'Hidden'], ['expired', 'Expired'], ['deleted', 'Deleted']];
     const match = a => { const s = statusOf(a)[0]; return ui.filter === 'all' ? !a.deleted : ui.filter === 'onair' ? s === 'On air' || s === 'Approved' : ui.filter === 'scheduled' ? s === 'Scheduled' : ui.filter === 'pending' ? s === 'Pending approval' || s === 'Unverified' : ui.filter === 'draft' ? s === 'Draft' : ui.filter === 'hidden' ? s === 'Hidden' : ui.filter === 'expired' ? s === 'Expired' : a.deleted; };
-    const rows = S.announcements.filter(a => a.id[0] !== '_' && match(a));
-    return `<div class="steps">${F.map(([k, l]) => `<button data-f="${k}" class="${ui.filter === k ? 'on' : ''}">${l} (${S.announcements.filter(a => a.id[0] !== '_' && (ui.filter = ui.filter, true) && (() => { const o = ui.filter; ui.filter = k; const r = match(a); ui.filter = o; return r; })()).length})</button>`).join('')}</div>
-    <div class="card scroll"><table class="stack"><thead><tr><th></th><th>Announcement</th><th>Category</th><th>Status</th><th>Schedule (Doha)</th><th>Visibility</th><th style="text-align:right">Actions</th></tr></thead><tbody>
+    const tlOf = a => S.playlists.filter(p => p.items.includes(a.id));
+    const tf = ui.tlf || 'any', cf = ui.catf || 'any';
+    const extra = a => (tf === 'any' || (tf === 'none' ? !tlOf(a).length : tlOf(a).some(p => p.id === tf))) && (cf === 'any' || a.category === cf);
+    const base = S.announcements.filter(a => a.id[0] !== '_' && extra(a));
+    const rows = base.filter(match);
+    const usedCats = [...new Set(S.announcements.filter(a => a.id[0] !== '_').map(a => a.category))].filter(k => C[k]);
+    return `<div class="row" style="gap:12px;margin-bottom:12px;align-items:flex-end;flex-wrap:wrap">
+      <label class="small muted">Broadcast timeline<select id="lTl" style="width:auto;min-width:200px"><option value="any">All timelines</option>${S.playlists.map(p => `<option value="${esc(p.id)}" ${tf === p.id ? 'selected' : ''}>${esc(p.name)} (${S.announcements.filter(a => a.id[0] !== '_' && !a.deleted && p.items.includes(a.id)).length})</option>`).join('')}<option value="none" ${tf === 'none' ? 'selected' : ''}>Not in any timeline</option></select></label>
+      <label class="small muted">Category<select id="lCat" style="width:auto;min-width:200px"><option value="any">All categories</option>${usedCats.map(k => `<option value="${k}" ${cf === k ? 'selected' : ''}>${esc(C[k].name)}</option>`).join('')}</select></label>
+      ${tf !== 'any' || cf !== 'any' ? '<button class="btn sm ghost" id="lClr">Clear filters</button>' : ''}
+      <span class="small muted" style="flex:1;min-width:240px">Hide and Delete affect the announcement on every timeline it is in. To take it off just one timeline, use Remove from timeline on the Broadcast Timeline page.</span></div>
+    <div class="steps">${F.map(([k, l]) => `<button data-f="${k}" class="${ui.filter === k ? 'on' : ''}">${l} (${base.filter(a => { const o = ui.filter; ui.filter = k; const r = match(a); ui.filter = o; return r; }).length})</button>`).join('')}</div>
+    <div class="card scroll"><table class="stack"><thead><tr><th></th><th>Announcement</th><th>Timelines</th><th>Category</th><th>Status</th><th>Schedule (Doha)</th><th>Visibility</th><th style="text-align:right">Actions</th></tr></thead><tbody>
     ${rows.map(a => `<tr><td><span class="sw" style="background:${C[a.category].color};box-shadow:inset -4px 0 0 ${C[a.category].accent}"></span></td>
       <td><b>${esc(a.title)}</b><div class="small muted">${esc(a.subtitle)}</div>${a.titleAr ? `<div class="small ar" dir="rtl" style="text-align:left">${esc(a.titleAr)}</div>` : ''}</td>
+      <td class="small">${tlOf(a).length ? tlOf(a).map(p => `<span class="chip" style="margin:0 4px 4px 0;display:inline-block">${esc(p.name)}</span>`).join('') : '<span class="muted">Not in any timeline</span>'}</td>
       <td class="small">${esc(C[a.category].name)}<div class="muted">${a.priority} · ${GBM.fmtDur(GBM.itemSeconds(a))}</div></td><td>${chip(statusOf(a))}</td>
       <td class="small">${a.start ? 'From ' + fmtDT(a.start) : 'Now'}<div class="muted">${a.end ? 'Until ' + fmtDT(a.end) : 'No expiry'}</div></td><td class="small">${esc(a.visibility)}</td>
       <td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">
@@ -192,11 +203,14 @@ V.list = {
         <button class="btn sm ghost" data-a="hide" data-id="${a.id}">${a.hidden ? 'Unhide' : 'Hide'}</button>
         <button class="btn sm ghost" data-a="dup" data-id="${a.id}">Duplicate</button>
         <button class="btn sm ghost" data-a="del" data-id="${a.id}" style="color:var(--red)">Delete</button>`}
-      </div>${a.reviewNote ? `<div class="small muted">Reviewer: ${esc(a.reviewNote)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">No announcements in this view.</div></td></tr>'}
+      </div>${a.reviewNote ? `<div class="small muted">Reviewer: ${esc(a.reviewNote)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No announcements in this view.</div></td></tr>'}
     </tbody></table></div>`;
   },
   after() {
     $$('[data-f]').forEach(b => b.onclick = () => { ui.filter = b.dataset.f; render(); });
+    if ($('#lTl')) $('#lTl').onchange = e => { ui.tlf = e.target.value; render(); };
+    if ($('#lCat')) $('#lCat').onchange = e => { ui.catf = e.target.value; render(); };
+    if ($('#lClr')) $('#lClr').onclick = () => { ui.tlf = 'any'; ui.catf = 'any'; render(); };
     $$('[data-a]').forEach(b => b.onclick = () => {
       const a = byId(b.dataset.id); const act = b.dataset.a;
       if (act === 'preview') return previewModal(a.id);
