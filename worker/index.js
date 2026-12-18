@@ -107,6 +107,7 @@ export class Hub extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url); const path = url.pathname.replace(/^\/api/, ''); const m = req.method;
     try {
+      if (!this.migrated) { await this.migrateTimelines(); this.migrated = true; }
       if (path === '/health') return json({ ok: true, server: true });
       if (path === '/ws') return this.ws(req, url);
       if (path === '/setup' && m === 'GET') return json({ needsSetup: !(await this.ctx.storage.get('users') || []).length, codeConfigured: !!this.env.ADMIN_SETUP_CODE });
@@ -339,6 +340,40 @@ export class Hub extends DurableObject {
   }
 
   /* ----- channel state ----- */
+  // 2026-12-18: timelines are generic now: "General" (was "Main — everyone") and "Guest room" (was
+  // "Partners & guest visitors"). The default "HR & employees" timeline is folded into General. Timelines
+  // an admin renamed or created are left alone. Runs once per Durable Object.
+  async migrateTimelines() {
+    if (await this.ctx.storage.get('mig:timelines-v2')) return;
+    const st = await this.getState(); const pls = (st.data && st.data.playlists) || [];
+    const main = pls.find(p => p.id === 'main'), hr = pls.find(p => p.id === 'hr' && p.name === 'HR & employees'), guest = pls.find(p => p.id === 'partners' && p.name === 'Partners & guest visitors');
+    if (main && main.name === 'Main — everyone') { main.name = 'General'; main.audience = 'all'; }
+    if (guest) { guest.name = 'Guest room'; guest.audience = 'guests'; }
+    if (hr && main) {
+      const add = hr.items.filter(x => x !== 'open' && x !== 'close' && !main.items.includes(x)); const ci = main.items.indexOf('close');
+      ci >= 0 ? main.items.splice(ci, 0, ...add) : main.items.push(...add);
+      st.data.playlists = pls.filter(p => p !== hr);
+      const users = await this.users(); let uc = false;
+      users.forEach(u => { if ((u.timelines || []).includes('hr')) { u.timelines = [...new Set(u.timelines.map(t => t === 'hr' ? 'main' : t))]; uc = true; } });
+      if (uc) await this.ctx.storage.put('users', users);
+      const tvs = (await this.ctx.storage.get('tvs')) || {}; let tc = false;
+      Object.values(tvs).forEach(t => { if (t.timeline === 'hr') { t.timeline = 'main'; tc = true; } });
+      if (tc) await this.ctx.storage.put('tvs', tvs);
+    }
+    if (main || guest || hr) {
+      st.version = (st.version || 0) + 1; await this.ctx.storage.put('state', st);
+      const p = await this.ctx.storage.get('published');
+      if (p && p.timelines) {
+        if (p.timelines.main && main) p.timelines.main.name = main.name;
+        if (p.timelines.partners && guest) p.timelines.partners.name = guest.name;
+        if (hr && p.timelines.hr) delete p.timelines.hr;
+        await this.ctx.storage.put('published', p);
+      }
+      await this.audit(null, 'Timelines simplified to General and Guest room');
+    }
+    await this.ctx.storage.put('mig:timelines-v2', true);
+  }
+
   async getState() { return (await this.ctx.storage.get('state')) || { version: 0, data: {} }; }
 
   async putState(req, user, perms, st) {

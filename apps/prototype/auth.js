@@ -31,7 +31,7 @@ window.GBMAuth = (() => {
   const DEMO_USERS = [
     { id: 'u_super', name: 'Super Admin (demo)', username: 'superadmin', role: 'SUPER_ADMIN', timelines: [] },
     { id: 'u_badmin', name: 'Broadcast Admin (demo)', username: 'broadcast', role: 'BROADCAST_ADMIN', timelines: [] },
-    { id: 'u_hr', name: 'HR Admin (demo)', username: 'hr', role: 'HR_ADMIN', timelines: ['hr', 'main'] },
+    { id: 'u_hr', name: 'HR Admin (demo)', username: 'hr', role: 'HR_ADMIN', timelines: ['main'] },
     { id: 'u_viewer', name: 'Viewer (demo)', username: 'viewer', role: 'VIEWER', timelines: [] }
   ].map(u => Object.assign({ active: true, demo: true, lastSignIn: null, toured: false }, u));
 

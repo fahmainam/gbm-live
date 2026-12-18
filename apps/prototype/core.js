@@ -121,9 +121,8 @@
       announcements: A,
       // Broadcast timelines by audience. Each TV account is assigned the timelines it may show.
       playlists: [
-        { id: 'main', name: 'Main — everyone', audience: 'all', items: order.slice(0, -1).concat(['bday1', 'close']) },
-        { id: 'hr', name: 'HR & employees', audience: 'employees', items: ['open', 'welcomevid', 'bday1', 'join1', 'join2', 'recog1', 'hr1', 'gov1', 'gov3', 'cyber1', 'qnd', 'close'] },
-        { id: 'partners', name: 'Partners & guest visitors', audience: 'visitors', items: ['open', 'qndvid', 'social', 'idc', 'prof', 'part1', 'tech1', 'evt1', 'close'] }
+        { id: 'main', name: 'General', audience: 'all', items: order.slice(0, -1).concat(['bday1', 'close']) },
+        { id: 'partners', name: 'Guest room', audience: 'guests', items: ['open', 'qndvid', 'social', 'idc', 'prof', 'part1', 'tech1', 'evt1', 'close'] }
       ],
       ticker: [
         { id: 't1', text: 'Happy Qatar National Day from all of us at GBM Qatar', textAr: 'كل عام وقطر بخير', priority: 'high', enabled: true },
@@ -133,7 +132,7 @@
       ],
       screens: [
         { id: 'reception', name: 'Main Reception', location: 'Ground floor', playlist: 'partners', concept: 'network', lang: 'en' },
-        { id: 'lounge', name: 'Employee Lounge', location: '2nd floor', playlist: 'hr', concept: 'studio', lang: 'bi' },
+        { id: 'lounge', name: 'Employee Lounge', location: '2nd floor', playlist: 'main', concept: 'studio', lang: 'bi' },
         { id: 'exec', name: 'Executive Floor', location: '5th floor', playlist: 'main', concept: 'minimal', lang: 'en' },
         { id: 'booth', name: 'Exhibition Booth', location: 'Mobile', playlist: 'main', concept: 'network', lang: 'en' }
       ],

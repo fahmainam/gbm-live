@@ -16,7 +16,7 @@ const canCompose = () => can('content.edit') || can('content.hr');
 // HR Admins may only touch New Joiner and Birthday items, on the timelines assigned to them.
 const canEditAnn = a => !!a && (can('content.edit') || (can('content.hr') && HRC.includes(a.category)));
 const myTimelines = () => { const u = me(); const t = (u && u.timelines) || []; return S.playlists.filter(p => can('content.edit') || !t.length || t.includes(p.id)); };
-const AUD = [['all', 'Everyone (main)'], ['employees', 'HR & employees'], ['visitors', 'Partners & guest visitors'], ['other', 'Other']];
+const AUD = [['all', 'General'], ['guests', 'Guest room'], ['other', 'Other']];
 const audLabel = k => (AUD.find(a => a[0] === k) || [0, 'Audience not set'])[1];
 // Which permission opens each page. Pages not listed are open to every signed-in role.
 const VIEW_PERM = { create: ['content.edit', 'content.hr'], timeline: ['content.edit', 'content.hr'], ticker: 'content.edit', media: 'content.edit', motion: 'content.edit', categories: 'content.edit', breaking: 'broadcast.breaking', screens: 'screens.manage', brand: 'settings.manage', users: 'users.manage' };
@@ -231,7 +231,7 @@ V.create = {
       const hr = !can('content.edit');
       ui.wiz = GBM.ann(Object.assign({ id: GBM.uid('ann'), status: 'draft', demo: false, type: 'text', start: null, end: new Date(Date.now() + 14 * 864e5).toISOString() }, hr ? { type: 'joiner', category: 'joiner', title: 'Welcome to the GBM family' } : {}));
       if (hr) { const it = C.joiner.intro; ui.wiz.intro = { enabled: it !== 'none', template: it, duration: GBM.INTRO_DEFAULT_SEC[it] }; ui.wiz.person = ui.wiz.person || { name: '', title: '', dept: '' }; }
-      ui.wiz._playlists = myTimelines().map(p => p.id).filter(id => id === 'main' || (hr && id === 'hr')).slice(0, 2); ui.step = 0;
+      ui.wiz._playlists = myTimelines().map(p => p.id).filter(id => id === 'main').slice(0, 1); ui.step = 0;
     }
     const w = ui.wiz; w._playlists = w._playlists || S.playlists.filter(p => p.items.includes(w.id)).map(p => p.id);
     const isEdit = !!byId(w.id);
@@ -983,7 +983,7 @@ function tour(force) {
 }
 
 /* ----- Users & Roles ----- */
-const PRESETS = [['BROADCAST_ADMIN', 'Broadcast Admin (Marketing)', 'broadcast.admin', []], ['HR_ADMIN', 'HR Admin', 'hr.admin', ['hr', 'main']], ['VIEWER', 'Viewer', 'viewer', []], ['VIEWER', 'TV account (Reception)', 'tv.reception', ['partners']]];
+const PRESETS = [['BROADCAST_ADMIN', 'Broadcast Admin (Marketing)', 'broadcast.admin', []], ['HR_ADMIN', 'HR Admin', 'hr.admin', ['main']], ['VIEWER', 'Viewer', 'viewer', []], ['VIEWER', 'TV account (Reception)', 'tv.reception', ['partners']]];
 function showTempPassword(u, pw, again) {
   modal(`<h2>${again ? 'New temporary password' : 'Account created'}</h2>
     <p>Give these to <b>${esc(u.name)}</b> in person or over a private chat. The password is shown only now. They choose their own password the first time they sign in, on any device.</p>
