@@ -747,89 +747,95 @@ V.sim = {
 /* ----- motion graphics gallery ----- */
 V.motion = {
   html() {
-    const m = (S.settings.motion || {})[ui.motion] || {}; const vid = m.mode === 'video' && m.video;
-    const c = Object.assign({ title: '', text: '', font: 'inter', weight: 'bold', titleSize: 96, textSize: 40, color: '#ffffff', pos: 'bottom', align: 'center', band: 'shadow', logo: { on: true, pos: 'br', size: 'm' }, whole: true, sound: false }, m.vcfg || {});
+    const m = (S.settings.motion || {})[ui.motion] || {};
+    const mode = ui.moMode && ui.moMode[0] === ui.motion ? ui.moMode[1] : (m.mode === 'video' && m.video ? 'video' : 'default'); const vid = mode === 'video';
+    const c = Object.assign({ font: 'inter', weight: 'bold', titleSize: 96, textSize: 40, color: '#ffffff', pos: 'bottom', align: 'center', band: 'shadow', whole: true, sound: false }, m.vcfg || {});
     const lg = Object.assign({ on: true, pos: 'br', size: 'm' }, c.logo || {});
+    const title = m.title || c.title || '', text = m.text || c.text || '';
     const opt = (list, val) => list.map(([k, l]) => `<option value="${k}" ${String(val) === k ? 'selected' : ''}>${l}</option>`).join('');
-    return `<div class="grid split"><div class="card"><h2>${esc(GBM.INTRO_TEMPLATES[ui.motion])}</h2><div id="moTv">${tv(`player.html?intro=${ui.motion}&embed&t=${Date.now()}`)}</div><p class="small muted">Real-time rendering at 1920×1080. Changes you save here play on every screen the next time this teaser runs.</p>
-      <h2 style="margin-top:16px">What this teaser plays</h2>
-      <div class="row" style="gap:10px;margin-bottom:8px">
-        <label class="chip"><input type="radio" name="moMode" value="default" ${vid ? '' : 'checked'}> GBM animated teaser (default)</label>
-        <label class="chip"><input type="radio" name="moMode" value="video" ${vid ? 'checked' : ''}> Our own video</label>
+    const dur = m.duration || GBM.INTRO_DEFAULT_SEC[ui.motion];
+    return `<div class="grid split"><div class="card"><h2>${esc(GBM.INTRO_TEMPLATES[ui.motion])}</h2><div id="moTv">${tv(`player.html?intro=${ui.motion}&embed&t=${Date.now()}`)}</div><p class="small muted">Preview of the saved teaser. Press Save to see your changes here.</p>
+
+      <div class="mo-step"><span class="mo-n">1</span><b>Choose the look</b></div>
+      <div class="mo-looks">
+        <label class="mo-look ${vid ? '' : 'on'}"><input type="radio" name="moMode" value="default" ${vid ? '' : 'checked'}><b>GBM animation</b><span>The built-in branded motion graphic (default).</span></label>
+        <label class="mo-look ${vid ? 'on' : ''}"><input type="radio" name="moMode" value="video" ${vid ? 'checked' : ''}><b>Our own video</b><span>${m.video ? `Using <b>${esc(m.video.name)}</b>` : 'Upload an MP4 or MOV.'}</span></label>
       </div>
+      ${vid ? `<div class="mo-up"><button class="btn ${m.video ? 'ghost' : ''}" id="moVidBtn">${m.video ? 'Replace video' : 'Upload video'}</button><input type="file" id="moVid" accept="video/mp4,video/quicktime,video/webm,.mov" hidden><span class="small muted" id="moVidMsg">${m.video ? `${esc(m.video.name)}${m.video.size ? ' · ' + Math.round(m.video.size / 1048576) + ' MB' : ''}` : 'MP4 (H.264) plays on every TV. Up to 300 MB.'}</span></div>` : ''}
+
+      <div class="mo-step"><span class="mo-n">2</span><b>Words on screen</b> <span class="small muted">optional · English or Arabic</span></div>
       <div class="form">
-        <label class="f wide">Our video (MP4 or MOV)<input type="file" id="moVid" accept="video/mp4,video/quicktime,video/webm,.mov"><span class="h">${m.video ? `Stored: <b>${esc(m.video.name)}</b>${m.video.size ? ' · ' + Math.round(m.video.size / 1048576) + ' MB' : ''}. Choose a file to replace it. ${vid ? 'Switch back to the GBM animated teaser any time; this video stays saved.' : 'Choose “Our own video” above to play it.'}` : 'Upload a video to play instead of the animation. MP4 (H.264) plays on every TV; MOV works on most. The GBM animation stays saved as the default.'}</span><span class="small" id="moVidMsg"></span></label>
+        <label class="f">Title<input type="text" id="moTitle" maxlength="80" dir="auto" value="${esc(title)}" placeholder="${vid ? 'No title' : 'Template wording if empty'}"></label>
+        <label class="f">Description<input type="text" id="moText" maxlength="140" dir="auto" value="${esc(text)}" placeholder="Optional second line"></label>
       </div>
-      <div id="moVidOpts" style="${m.video ? '' : 'display:none'}">
-        <h3 style="margin:14px 0 6px">Text over the video <span class="small muted">(optional, English or Arabic)</span></h3>
-        <div class="form">
-          <label class="f">Title<input type="text" id="mvTitle" maxlength="80" dir="auto" value="${esc(c.title)}" placeholder="e.g. GBM News"></label>
-          <label class="f">Description<input type="text" id="mvText" maxlength="140" dir="auto" value="${esc(c.text)}" placeholder="Optional second line"></label>
-          <label class="f">Font<select id="mvFont">${opt([['inter', 'Modern sans (Inter)'], ['arabic', 'Arabic (IBM Plex Sans Arabic)'], ['serif', 'Classic serif'], ['impact', 'Bold headline']], c.font)}</select></label>
-          <label class="f">Title weight<select id="mvWeight">${opt([['bold', 'Bold'], ['regular', 'Regular']], c.weight)}</select></label>
+      ${vid ? `<details class="mo-more" ${m.vcfg ? '' : ''}><summary>Text style: font, size, colour, position</summary><div class="form" style="margin-top:8px">
+          <label class="f">Font<select id="mvFont">${opt([['inter', 'Modern sans'], ['arabic', 'Arabic (IBM Plex Sans Arabic)'], ['serif', 'Classic serif'], ['impact', 'Bold headline']], c.font)}</select></label>
+          <label class="f">Colour<input type="color" id="mvColor" value="${esc(c.color)}" style="height:42px;padding:4px"></label>
           <label class="f">Title size <span class="small muted" id="mvTsL">${c.titleSize}px</span><input type="range" id="mvTs" min="40" max="180" step="2" value="${c.titleSize}"></label>
           <label class="f">Description size <span class="small muted" id="mvDsL">${c.textSize}px</span><input type="range" id="mvDs" min="20" max="96" step="2" value="${c.textSize}"></label>
-          <label class="f">Text colour<input type="color" id="mvColor" value="${esc(c.color)}" style="height:42px;padding:4px"></label>
-          <label class="f">Text behind<select id="mvBand">${opt([['shadow', 'Soft shadow'], ['band', 'Dark band'], ['none', 'Nothing']], c.band)}</select></label>
           <label class="f">Position<select id="mvPos">${opt([['top', 'Top'], ['center', 'Middle'], ['bottom', 'Bottom']], c.pos)}</select></label>
           <label class="f">Alignment<select id="mvAlign">${opt([['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], c.align)}</select></label>
-        </div>
-        <h3 style="margin:14px 0 6px">GBM logo on the video</h3>
-        <div class="form">
-          <label class="f">Logo<select id="mvLogo">${opt([['1', 'Show'], ['0', 'Hide']], lg.on ? '1' : '0')}</select></label>
-          <label class="f">Logo position<select id="mvLogoPos">${opt([['tl', 'Top left'], ['tc', 'Top centre'], ['tr', 'Top right'], ['c', 'Centre'], ['bl', 'Bottom left'], ['bc', 'Bottom centre'], ['br', 'Bottom right']], lg.pos)}</select></label>
-          <label class="f">Logo size<select id="mvLogoSize">${opt([['s', 'Small'], ['m', 'Medium'], ['l', 'Large']], lg.size)}</select></label>
-        </div>
-        <h3 style="margin:14px 0 6px">Playback</h3>
-        <div class="form">
-          <label class="f">Length<select id="mvWhole">${opt([['1', 'Play the whole video (up to 2 minutes)'], ['0', 'Stop after the teaser length below']], c.whole ? '1' : '0')}</select></label>
-          <label class="f">Video sound<select id="mvSound">${opt([['0', 'Muted'], ['1', 'On (background music goes quiet)']], c.sound ? '1' : '0')}</select></label>
-        </div>
-      </div>
-      <h3 style="margin:14px 0 6px">Animated teaser settings</h3>
+          <label class="f">Behind the text<select id="mvBand">${opt([['shadow', 'Soft shadow'], ['band', 'Dark band'], ['none', 'Nothing']], c.band)}</select></label>
+          <label class="f">Title weight<select id="mvWeight">${opt([['bold', 'Bold'], ['regular', 'Regular']], c.weight)}</select></label>
+        </div></details>` : ''}
+
+      ${vid ? `<div class="mo-step"><span class="mo-n">3</span><b>GBM logo</b></div>
       <div class="form">
-        <label class="f">Title<input type="text" id="moTitle" maxlength="60" value="${esc(m.title || '')}" placeholder="Template wording if empty"></label>
-        <label class="f">Text<input type="text" id="moText" maxlength="90" value="${esc(m.text || '')}" placeholder="Optional second line"></label>
-        <label class="f">Teaser length (seconds)<input type="number" id="moDur" min="2" max="12" step=".5" value="${m.duration || GBM.INTRO_DEFAULT_SEC[ui.motion]}"></label>
-        <label class="f wide">Background behind the animation<input type="file" id="moBg" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"><span class="h">${m.bg ? `Using ${esc(m.bg.name)}. <a href="#" id="moBgRm">Remove background</a>` : 'Optional image or short video to play behind the animation. Leave empty for the animated GBM background.'}</span></label>
+        <label class="f">Position<select id="mvLogoPos">${opt([['off', 'No logo'], ['tl', 'Top left'], ['tc', 'Top centre'], ['tr', 'Top right'], ['c', 'Centre'], ['bl', 'Bottom left'], ['bc', 'Bottom centre'], ['br', 'Bottom right']], lg.on ? lg.pos : 'off')}</select></label>
+        <label class="f">Size<select id="mvLogoSize">${opt([['s', 'Small'], ['m', 'Medium'], ['l', 'Large']], lg.size)}</select></label>
+      </div>` : ''}
+
+      <div class="mo-step"><span class="mo-n">${vid ? 4 : 3}</span><b>Timing${vid ? ' and sound' : ''}</b></div>
+      <div class="form">
+        ${vid ? `<label class="f">Length<select id="mvWhole">${opt([['1', 'Whole video (up to 2 minutes)'], ['0', 'Cut at a set length']], c.whole ? '1' : '0')}</select></label>` : ''}
+        <label class="f" id="moDurF" style="${vid && c.whole ? 'display:none' : ''}">Seconds<input type="number" id="moDur" min="2" max="${vid ? 60 : 12}" step=".5" value="${dur}"></label>
+        ${vid ? `<label class="f">Video sound<select id="mvSound">${opt([['0', 'Muted'], ['1', 'On (background music goes quiet)']], c.sound ? '1' : '0')}</select></label>` : ''}
       </div>
-      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn ghost" id="moReset">Reset everything</button><button class="btn" id="moSave">Save teaser</button></div>
-      <p class="small muted">An announcement's own teaser title, text or background, set in its editor, takes priority over these and plays the animation.</p></div>
-      <div class="card"><h2>Teaser templates</h2><div class="grid" style="gap:8px">${Object.entries(GBM.INTRO_TEMPLATES).filter(([k]) => k !== 'none').map(([k, l]) => { const c = (S.settings.motion || {})[k]; return `<button class="btn ${k === ui.motion ? '' : 'ghost'}" data-mo="${k}" style="justify-content:space-between">${l}<span class="small">${c && c.mode === 'video' && c.video ? 'our video · ' : c ? 'customised · ' : ''}${(c && c.duration) || GBM.INTRO_DEFAULT_SEC[k]}s</span></button>`; }).join('')}</div>
+      ${vid ? '' : `<details class="mo-more"><summary>Picture or video behind the animation</summary><div style="margin-top:8px"><input type="file" id="moBg" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"><div class="small muted" style="margin-top:4px">${m.bg ? `Using ${esc(m.bg.name)}. <a href="#" id="moBgRm">Remove</a>` : 'Optional. The animation plays softly over it.'}</div></div></details>`}
+
+      <div class="row" style="justify-content:space-between;margin-top:16px;align-items:center"><button class="btn ghost" id="moReset" title="Back to the built-in animation with its own wording. An uploaded video stays saved.">Restore GBM default</button><button class="btn" id="moSave">Save teaser</button></div>
+      <p class="small muted">If an announcement has its own teaser wording or background, it uses the GBM animation.</p></div>
+      <div class="card"><h2>Teaser templates</h2><div class="grid" style="gap:8px">${Object.entries(GBM.INTRO_TEMPLATES).filter(([k]) => k !== 'none').map(([k, l]) => { const c = (S.settings.motion || {})[k]; return `<button class="btn ${k === ui.motion ? '' : 'ghost'}" data-mo="${k}" style="justify-content:space-between">${l}<span class="small">${c && c.mode === 'video' && c.video ? 'our video · ' : c && (c.title || c.text || c.bg || c.duration) ? 'customised · ' : ''}${(c && c.duration) || GBM.INTRO_DEFAULT_SEC[k]}s</span></button>`; }).join('')}</div>
       <p class="small muted">Each announcement can show or hide its teaser in the editor. Categories set which template is used by default.</p></div></div>`;
   },
   after() {
-    $$('[data-mo]').forEach(b => b.onclick = () => { ui.motion = b.dataset.mo; render(); });
-    if (!can('content.edit')) { $$('#moSave,#moReset,#moBg,#moVid,#moTitle,#moText,#moDur,[name=moMode],#moVidOpts input,#moVidOpts select').forEach(x => x.disabled = true); return; }
+    $$('[data-mo]').forEach(b => b.onclick = () => { ui.motion = b.dataset.mo; ui.moMode = null; render(); });
+    if (!can('content.edit')) { $$('#view .card:first-child input,#view .card:first-child select,#view .card:first-child button').forEach(x => x.disabled = true); return; }
     const name = GBM.INTRO_TEMPLATES[ui.motion];
     const cur = () => { S.settings.motion = S.settings.motion || {}; return S.settings.motion[ui.motion] = S.settings.motion[ui.motion] || {}; };
-    $('#mvTs').oninput = e => { $('#mvTsL').textContent = e.target.value + 'px'; }; $('#mvDs').oninput = e => { $('#mvDsL').textContent = e.target.value + 'px'; };
-    $$('[name=moMode]').forEach(r => r.onchange = () => { if (r.value === 'video' && !cur().video) { $('#moVidMsg').textContent = 'Upload a video first.'; $('#moVid').click(); } });
-    $('#moVid').onchange = async () => {
+    // switching the look keeps what was typed and only changes which options show
+    $$('[name=moMode]').forEach(r => r.onchange = () => { const keep = { t: $('#moTitle').value, d: $('#moText').value }; ui.moMode = [ui.motion, r.value]; render(); $('#moTitle').value = keep.t; $('#moText').value = keep.d; if (r.value === 'video' && !cur().video) $('#moVid').click(); });
+    if ($('#mvTs')) { $('#mvTs').oninput = e => { $('#mvTsL').textContent = e.target.value + 'px'; }; $('#mvDs').oninput = e => { $('#mvDsL').textContent = e.target.value + 'px'; }; }
+    if ($('#mvWhole')) $('#mvWhole').onchange = e => { $('#moDurF').style.display = e.target.value === '1' ? 'none' : ''; };
+    if ($('#moVidBtn')) $('#moVidBtn').onclick = () => $('#moVid').click();
+    if ($('#moVid')) $('#moVid').onchange = async () => {
       const f = $('#moVid').files[0]; if (!f) return; const mov = /\.mov$/i.test(f.name);
       if (!/^video\/(mp4|quicktime|webm)$/.test(f.type) && !mov) return toast('Use an MP4, MOV or WebM video');
       if (f.size > 300 * 1048576) return toast('Videos can be up to 300 MB. Please compress it first.');
       const blob = f.type ? f : new File([f], f.name, { type: 'video/quicktime' }); const mb = Math.round(f.size / 1048576);
-      $('#moVidMsg').textContent = `Uploading ${f.name} (${mb} MB)…`; $('#moSave').disabled = true;
-      try { const id = await GBM.mediaPut(blob, p => { $('#moVidMsg').textContent = `Uploading ${f.name} (${mb} MB)… ${Math.round(p * 100)}%`; }); const c = cur(); c.video = { id, name: f.name, size: f.size, kind: 'video', type: blob.type }; c.mode = 'video'; this.read(c); commit('edit', `Uploaded a video for the ${name} teaser`); toast('Video uploaded. It now plays as this teaser.'); render(); }
-      catch (e) { $('#moVidMsg').innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; $('#moSave').disabled = false; }
+      $('#moVidMsg').textContent = `Uploading ${f.name} (${mb} MB)…`; $('#moSave').disabled = true; $('#moVidBtn').disabled = true;
+      try { const id = await GBM.mediaPut(blob, p => { $('#moVidMsg').textContent = `Uploading ${f.name} (${mb} MB)… ${Math.round(p * 100)}%`; }); const c = cur(); this.read(c); c.video = { id, name: f.name, size: f.size, kind: 'video', type: blob.type }; c.mode = 'video'; ui.moMode = null; commit('edit', `Uploaded a video for the ${name} teaser`); toast('Video uploaded and saved. It now plays as this teaser.'); render(); }
+      catch (e) { $('#moVidMsg').innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; $('#moSave').disabled = false; $('#moVidBtn').disabled = false; }
     };
-    $('#moBg').onchange = async () => { const f = $('#moBg').files[0]; if (!f) return; if (!/^(image\/(png|jpeg|webp)|video\/(mp4|webm))$/.test(f.type)) return toast('Use a PNG, JPG, WebP, MP4 or WebM file'); if (f.size > 300 * 1048576) return toast('Keep backgrounds under 300 MB'); const id = await GBM.mediaPut(f); cur().bg = { id, name: f.name, kind: f.type.startsWith('video') ? 'video' : 'image' }; commit('edit', `Uploaded a background for the ${name} teaser`); render(); };
+    if ($('#moBg')) $('#moBg').onchange = async () => { const f = $('#moBg').files[0]; if (!f) return; if (!/^(image\/(png|jpeg|webp)|video\/(mp4|webm))$/.test(f.type)) return toast('Use a PNG, JPG, WebP, MP4 or WebM file'); if (f.size > 300 * 1048576) return toast('Keep backgrounds under 300 MB'); const id = await GBM.mediaPut(f); const c = cur(); this.read(c); c.bg = { id, name: f.name, kind: f.type.startsWith('video') ? 'video' : 'image' }; commit('edit', `Uploaded a background for the ${name} teaser`); render(); };
     if ($('#moBgRm')) $('#moBgRm').onclick = e => { e.preventDefault(); delete cur().bg; commit('edit', `Removed the ${name} teaser background`); render(); };
     $('#moSave').onclick = () => {
       const c = cur(); const mode = ($$('[name=moMode]').find(r => r.checked) || {}).value || 'default';
-      if (mode === 'video' && !c.video) return toast('Upload a video first, or choose the GBM animated teaser.');
-      const was = c.mode; c.mode = mode; this.read(c);
-      commit('edit', mode === 'video' ? `Set the ${name} teaser to play our video${was === 'video' ? '' : ' instead of the animation'}` : `${was === 'video' ? 'Restored the GBM animation for' : 'Updated'} the ${name} teaser`);
-      toast(mode === 'video' ? 'Saved. This teaser plays your video. Publish to send it to TVs.' : was === 'video' ? 'Default animation restored. Your video stays saved.' : 'Teaser saved'); render();
+      if (mode === 'video' && !c.video) return toast('Upload a video first, or choose the GBM animation.');
+      const was = c.mode; c.mode = mode; this.read(c); ui.moMode = null;
+      commit('edit', mode === 'video' ? `Set the ${name} teaser to play our video` : `${was === 'video' ? 'Switched back to the GBM animation for' : 'Updated'} the ${name} teaser`);
+      toast(mode === 'video' ? 'Saved. This teaser plays your video. Publish to send it to TVs.' : was === 'video' ? 'Saved. The GBM animation is back; your video stays saved.' : 'Teaser saved'); render();
     };
-    $('#moReset').onclick = () => { if (S.settings.motion) delete S.settings.motion[ui.motion]; commit('edit', `Reset the ${name} teaser`); render(); };
+    $('#moReset').onclick = () => { const c = cur(); const keep = c.video ? { video: c.video, vcfg: c.vcfg } : null; S.settings.motion[ui.motion] = keep ? Object.assign({ mode: 'default' }, keep) : {}; if (!keep) delete S.settings.motion[ui.motion]; ui.moMode = null; commit('edit', `Restored the GBM default for the ${name} teaser`); toast(keep ? 'GBM default restored. Your video stays saved under “Our own video”.' : 'GBM default restored'); render(); };
   },
   read(c) {
-    c.title = $('#moTitle').value.trim(); c.text = $('#moText').value.trim(); c.duration = Math.min(12, Math.max(2, +$('#moDur').value || GBM.INTRO_DEFAULT_SEC[ui.motion]));
-    if (!$('#mvTitle')) return;
-    c.vcfg = { title: $('#mvTitle').value.trim(), text: $('#mvText').value.trim(), font: $('#mvFont').value, weight: $('#mvWeight').value, titleSize: +$('#mvTs').value, textSize: +$('#mvDs').value, color: $('#mvColor').value, band: $('#mvBand').value, pos: $('#mvPos').value, align: $('#mvAlign').value,
-      logo: { on: $('#mvLogo').value === '1', pos: $('#mvLogoPos').value, size: $('#mvLogoSize').value }, whole: $('#mvWhole').value === '1', sound: $('#mvSound').value === '1' };
+    c.title = $('#moTitle').value.trim(); c.text = $('#moText').value.trim();
+    const vid = !!$('#mvLogoPos'); const whole = vid && $('#mvWhole').value === '1';
+    if ($('#moDur')) c.duration = Math.min(vid ? 60 : 12, Math.max(2, +$('#moDur').value || GBM.INTRO_DEFAULT_SEC[ui.motion]));
+    if (!vid) return;
+    const lp = $('#mvLogoPos').value;
+    c.vcfg = Object.assign({}, c.vcfg || {}, { title: c.title, text: c.text, logo: { on: lp !== 'off', pos: lp === 'off' ? ((c.vcfg && c.vcfg.logo && c.vcfg.logo.pos) || 'br') : lp, size: $('#mvLogoSize').value }, whole, sound: $('#mvSound').value === '1' },
+      $('#mvFont') ? { font: $('#mvFont').value, weight: $('#mvWeight').value, titleSize: +$('#mvTs').value, textSize: +$('#mvDs').value, color: $('#mvColor').value, band: $('#mvBand').value, pos: $('#mvPos').value, align: $('#mvAlign').value } : {});
   }
 };
 

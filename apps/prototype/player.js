@@ -238,7 +238,7 @@
     if (tdef && tdef.mode === 'video' && tdef.video) {
       const url = await GBM.mediaURL(tdef.video);
       if (url) {
-        const cfg = Object.assign({}, tdef.vcfg || {}, { duration: seconds }); const it = GBMIntro.playVideo($('#stage'), cfg, url, { muted: P.has('muted') || EMBED });
+        const cfg = Object.assign({}, tdef.vcfg || {}, { duration: tdef.duration || seconds }); const it = GBMIntro.playVideo($('#stage'), cfg, url, { muted: P.has('muted') || EMBED });
         if (cfg.sound && global_music_ok()) { GBMMusic.setLevel(0.2, true); it.promise.then(() => GBMMusic.setLevel(1, true)); } // keep music under the video's own sound
         return it;
       }
