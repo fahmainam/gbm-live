@@ -311,3 +311,4 @@ body.cursor{cursor:default}
 .gx-vlogo{position:absolute;z-index:3;height:auto;filter:drop-shadow(0 2px 10px rgba(0,0,0,.45))}
 .gx-vlogo.lp-tl{top:60px;left:70px}.gx-vlogo.lp-tc{top:60px;left:50%;transform:translateX(-50%)}.gx-vlogo.lp-tr{top:60px;right:70px}
 .gx-vlogo.lp-bl{bottom:60px;left:70px}.gx-vlogo.lp-bc{bottom:60px;left:50%;transform:translateX(-50%)}.gx-vlogo.lp-br{bottom:60px;right:70px}.gx-vlogo.lp-c{top:50%;left:50%;transform:translate(-50%,-50%)}
+.gx-minimal .gx-msub{color:var(--navy);font-size:30px;margin-top:12px;opacity:.75;animation-delay:1.3s}

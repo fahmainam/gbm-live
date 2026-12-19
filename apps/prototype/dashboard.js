@@ -745,6 +745,8 @@ V.sim = {
 };
 
 /* ----- motion graphics gallery ----- */
+// What each GBM animation says by default: [headline, second line].
+const TEASER_WORDS = { network: ['LIVE', 'the announcement’s category'], breaking: ['BREAKING NEWS', 'the announcement’s headline'], joiner: ['WELCOME TO THE GBM FAMILY', 'the new joiner’s department'], tech: ['TECHNOLOGY SPOTLIGHT', 'the announcement’s category'], national: ['Qatar National Day', '18 · 12'], seasonal: ['رمضان كريم', 'the announcement’s headline'], executive: ['MANAGEMENT MESSAGE', 'nothing extra'], minimal: ['the announcement’s category', 'nothing extra'], birthday: ['HAPPY BIRTHDAY', 'nothing extra'] };
 V.motion = {
   html() {
     const m = (S.settings.motion || {})[ui.motion] || {};
@@ -765,8 +767,8 @@ V.motion = {
 
       <div class="mo-step"><span class="mo-n">2</span><b>Words on screen</b> <span class="small muted">optional · English or Arabic</span></div>
       <div class="form">
-        <label class="f">Title<input type="text" id="moTitle" maxlength="80" dir="auto" value="${esc(title)}" placeholder="${vid ? 'No title' : 'Template wording if empty'}"></label>
-        <label class="f">Description<input type="text" id="moText" maxlength="140" dir="auto" value="${esc(text)}" placeholder="Optional second line"></label>
+        <label class="f">${vid ? 'Title' : 'Headline'}<input type="text" id="moTitle" maxlength="80" dir="auto" value="${esc(title)}" placeholder="${vid ? 'No title' : esc(TEASER_WORDS[ui.motion][0])}">${vid ? '' : `<span class="h">Replaces “${esc(TEASER_WORDS[ui.motion][0])}”. Leave empty to keep it.</span>`}</label>
+        <label class="f">${vid ? 'Description' : 'Second line'}<input type="text" id="moText" maxlength="140" dir="auto" value="${esc(text)}" placeholder="${vid ? 'Optional second line' : esc(TEASER_WORDS[ui.motion][1])}">${vid ? '' : `<span class="h">Leave empty for: ${esc(TEASER_WORDS[ui.motion][1])}.</span>`}</label>
       </div>
       ${vid ? `<details class="mo-more" ${m.vcfg ? '' : ''}><summary>Text style: font, size, colour, position</summary><div class="form" style="margin-top:8px">
           <label class="f">Font<select id="mvFont">${opt([['inter', 'Modern sans'], ['arabic', 'Arabic (IBM Plex Sans Arabic)'], ['serif', 'Classic serif'], ['impact', 'Bold headline']], c.font)}</select></label>

@@ -242,22 +242,33 @@
     return `<span class="gx-logo ${light ? 'light' : ''}"><b>GBM</b><i></i></span>`;
   }
 
+  // Each template keeps its own design. A Title typed in Motion Graphics (or an announcement's teaser) replaces the
+  // template's headline words, and a Description replaces or adds its second line. Empty fields keep the defaults.
+  function fit(text, max, width, ratio) { const n = Math.max(1, String(text).length); return Math.round(Math.min(max, width / (n * (ratio || .6)))); }
   function overlayHTML(tpl, d) {
     const ar = d.lang === 'ar'; const title = (ar && d.titleAr) || d.title || ''; const cat = (ar && d.categoryAr) || d.category || '';
-    const sub = (ar && d.subtitleAr) || d.subtitle || '';
     const dir = ar ? 'rtl' : 'ltr';
-    // An editor's own teaser title or text replaces the template's wording.
-    if (d.teaserTitle || d.teaserText) return `<div class="gx gx-custom" dir="${dir}">${logoHTML()}<div class="gx-kicker">${esc(d.teaserTitle || '')}</div><div class="gx-title">${esc(d.teaserText || '')}</div></div>`;
+    const T = (d.teaserTitle || '').trim(), X = (d.teaserText || '').trim();
+    const line = (cls, txt, extra) => txt ? `<div class="${cls}" dir="auto"${extra ? ' ' + extra : ''}>${esc(txt)}</div>` : '';
+    const portrait = `<div class="gx-portrait">${d.photo ? `<img src="${d.photo}">` : `<span>${esc(d.initials || '')}</span>`}</div>`;
     switch (tpl) {
-      case 'birthday': return `<div class="gx gx-joiner gx-bday" dir="${dir}"><div class="gx-portrait">${d.photo ? `<img src="${d.photo}">` : `<span>${esc(d.initials || '')}</span>`}</div><div class="gx-jtext"><div class="gx-kicker">${ar ? 'عيد ميلاد سعيد' : 'HAPPY BIRTHDAY'}</div><div class="gx-name">${esc(d.personName || title)}</div><div class="gx-role">${esc(d.dobText || '')}</div></div>${logoHTML()}</div>`;
-      case 'breaking': return `<div class="gx gx-breaking" dir="${dir}"><div class="gx-bn1">${ar ? 'خبر' : 'BREAKING'}</div><div class="gx-bn2">${ar ? 'عاجل' : 'NEWS'}</div><div class="gx-bnline"></div><div class="gx-sub">${esc(title)}</div></div>`;
-      case 'joiner': return `<div class="gx gx-joiner" dir="${dir}"><div class="gx-portrait">${d.photo ? `<img src="${d.photo}">` : `<span>${esc(d.initials || '')}</span>`}</div><div class="gx-jtext"><div class="gx-kicker">${ar ? 'مرحباً بك في عائلة جي بي إم' : 'WELCOME TO THE GBM FAMILY'}</div><div class="gx-name">${esc(d.personName || title)}</div><div class="gx-role">${esc(d.personTitle || '')}</div><div class="gx-dept">${esc(d.personDept || '')}</div></div>${logoHTML()}</div>`;
-      case 'national': return `<div class="gx gx-national"><div class="gx-ar">اليوم الوطني لدولة قطر</div><div class="gx-en">${esc(d.title || 'Qatar National Day')}</div><div class="gx-date">18 · 12</div></div>`;
-      case 'seasonal': return `<div class="gx gx-seasonal"><div class="gx-ar">${esc(d.titleAr || 'رمضان كريم')}</div><div class="gx-en">${esc(d.title || '')}</div></div>`;
-      case 'executive': return `<div class="gx gx-exec" dir="${dir}"><div class="gx-kicker">${ar ? 'رسالة الإدارة' : 'MANAGEMENT MESSAGE'}</div><div class="gx-name">${esc(d.personName || title)}</div><div class="gx-role">${esc(d.personTitle || '')}</div></div>`;
-      case 'minimal': return `<div class="gx gx-minimal" dir="${dir}">${logoHTML(true)}<div class="gx-cat">${esc(cat)}</div></div>`;
-      case 'tech': return `<div class="gx gx-tech" dir="${dir}"><div class="gx-kicker">${ar ? 'تسليط الضوء على التقنية' : 'TECHNOLOGY SPOTLIGHT'}</div><div class="gx-title">${esc(title)}</div><div class="gx-sub">${esc(cat)}</div></div>`;
-      default: return `<div class="gx gx-network" dir="${dir}">${logoHTML()}<div class="gx-live">LIVE</div><div class="gx-catbar"><span>${esc(cat)}</span></div></div>`;
+      case 'birthday': return `<div class="gx gx-joiner gx-bday" dir="${dir}">${portrait}<div class="gx-jtext">${line('gx-kicker', T || (ar ? 'عيد ميلاد سعيد' : 'HAPPY BIRTHDAY'))}<div class="gx-name">${esc(d.personName || title)}</div>${line('gx-role', d.dobText || '')}${line('gx-dept', X)}</div>${logoHTML()}</div>`;
+      case 'breaking': {
+        let a = ar ? 'خبر' : 'BREAKING', b = ar ? 'عاجل' : 'NEWS';
+        if (T) { const w = T.split(/\s+/); b = w.length > 1 ? w.pop() : ''; a = w.join(' '); }
+        const big = fit(a.length > b.length ? a : b, 200, 1700, .66);
+        return `<div class="gx gx-breaking" dir="${dir}"><div class="gx-bn1" dir="auto" style="font-size:${big}px">${esc(a)}</div>${b ? `<div class="gx-bn2" dir="auto" style="font-size:${big}px">${esc(b)}</div>` : ''}<div class="gx-bnline"></div>${line('gx-sub', X || title)}</div>`;
+      }
+      case 'joiner': return `<div class="gx gx-joiner" dir="${dir}">${portrait}<div class="gx-jtext">${line('gx-kicker', T || (ar ? 'مرحباً بك في عائلة جي بي إم' : 'WELCOME TO THE GBM FAMILY'))}<div class="gx-name">${esc(d.personName || title)}</div>${line('gx-role', d.personTitle || '')}${line('gx-dept', X || d.personDept || '')}</div>${logoHTML()}</div>`;
+      case 'national': return `<div class="gx gx-national"><div class="gx-ar">اليوم الوطني لدولة قطر</div>${line('gx-en', T || d.title || 'Qatar National Day', `style="font-size:${fit(T || d.title || 'Qatar National Day', 120, 1700, .55)}px"`)}${line('gx-date', X || '18 · 12')}</div>`;
+      case 'seasonal': return `<div class="gx gx-seasonal">${line('gx-ar', T || d.titleAr || 'رمضان كريم')}${line('gx-en', X || d.title || '')}</div>`;
+      case 'executive': return `<div class="gx gx-exec" dir="${dir}">${line('gx-kicker', T || (ar ? 'رسالة الإدارة' : 'MANAGEMENT MESSAGE'))}<div class="gx-name">${esc(d.personName || title)}</div>${line('gx-role', d.personTitle || '')}${line('gx-dept', X)}</div>`;
+      case 'minimal': return `<div class="gx gx-minimal" dir="${dir}">${logoHTML(true)}${line('gx-cat', T || cat)}${line('gx-msub', X)}</div>`;
+      case 'tech': return `<div class="gx gx-tech" dir="${dir}">${line('gx-kicker', T || (ar ? 'تسليط الضوء على التقنية' : 'TECHNOLOGY SPOTLIGHT'))}${line('gx-title', title)}${line('gx-sub', X || cat)}</div>`;
+      default: {
+        const live = T || 'LIVE'; const ls = live.length > 6 ? '.12em' : '.6em';
+        return `<div class="gx gx-network" dir="${dir}">${logoHTML()}<div class="gx-live" dir="auto" style="letter-spacing:${ls};padding-left:${ls};font-size:${fit(live, 44, 1500, .9)}px">${esc(live)}</div><div class="gx-catbar"><span dir="auto">${esc(X || cat)}</span></div></div>`;
+      }
     }
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
