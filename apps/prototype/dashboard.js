@@ -297,7 +297,7 @@ V.create = {
   },
   s3(w) {
     return `<div class="form"><label class="f">Layout<select id="layout"><option value="news" ${w.layout !== 'fullscreen' ? 'selected' : ''}>Branded broadcast layout (follows each screen's concept)</option><option value="fullscreen" ${w.layout === 'fullscreen' ? 'selected' : ''}>Fullscreen content</option></select></label>
-      <label class="f">Introduction template<select id="i_tpl">${Object.entries(GBM.INTRO_TEMPLATES).map(([k, l]) => `<option value="${k}" ${w.intro.template === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f">Introduction template<select id="i_tpl">${GBM.teaserList(S.settings).map(([k, l]) => `<option value="${k}" ${w.intro.template === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f">Introduction length (seconds)<input type="number" id="i_dur" min="0" max="12" step=".5" value="${w.intro.duration}"></label>
       <label class="f"><span>Teaser clip before this announcement</span><select id="i_on"><option value="1" ${w.intro.enabled ? 'selected' : ''}>Show teaser</option><option value="0" ${!w.intro.enabled ? 'selected' : ''}>Hide teaser</option></select></label>
       <label class="f">Teaser title (optional)<input type="text" id="t_title" maxlength="60" value="${esc(w.intro.title || '')}" placeholder="Uses the template's wording if empty"></label>
@@ -323,7 +323,7 @@ V.create = {
   },
   s6(w) {
     return `<div class="grid split"><div><div id="pvwrap"></div><div class="row" style="margin-top:12px"><button class="btn ghost sm" id="pvRefresh">Refresh preview</button>${['network', 'studio', 'minimal'].map(c => `<button class="btn sm ghost" data-pvc="${c}">${c}</button>`).join('')}</div></div>
-      <div class="card" style="box-shadow:0 0 0 1px var(--line)"><h2>Ready to publish</h2><table class="small">${[['Headline', w.title], ['Category', C[w.category].name + (w.hideCat ? ' (label hidden on screen)' : '')], ['Intro', w.intro.enabled ? GBM.INTRO_TEMPLATES[w.intro.template] : 'Off'], ['Media', (l => l.length > 1 ? `Gallery of ${l.length} images${l.length > 3 ? ', scrolling' : ''}` : l.length ? `${l[0].kind}${l[0].h > l[0].w ? ' (portrait)' : ''}` : 'Branded motion background')(GBM.mediaList(w)) + ((w.hideText || w.lowerThird === false) && GBM.mediaList(w).length ? ' · title hidden' : '')], ['Slot', GBM.fmtDur(GBM.itemSeconds(w))], ['Starts', w.start ? fmtDT(w.start) : 'Immediately'], ['Ends', w.end ? fmtDT(w.end) : 'No expiry'], ['Screens', w.targets.join(', ')], ['Timelines', w._playlists.map(id => (S.playlists.find(p => p.id === id) || { name: id }).name).join(', ') || 'None'], ['Visibility', w.visibility]].map(([k, v]) => `<tr><td class="muted">${k}</td><td>${esc(v)}</td></tr>`).join('')}</table>
+      <div class="card" style="box-shadow:0 0 0 1px var(--line)"><h2>Ready to publish</h2><table class="small">${[['Headline', w.title], ['Category', C[w.category].name + (w.hideCat ? ' (label hidden on screen)' : '')], ['Intro', w.intro.enabled ? GBM.teaserName(S.settings, w.intro.template) : 'Off'], ['Media', (l => l.length > 1 ? `Gallery of ${l.length} images${l.length > 3 ? ', scrolling' : ''}` : l.length ? `${l[0].kind}${l[0].h > l[0].w ? ' (portrait)' : ''}` : 'Branded motion background')(GBM.mediaList(w)) + ((w.hideText || w.lowerThird === false) && GBM.mediaList(w).length ? ' · title hidden' : '')], ['Slot', GBM.fmtDur(GBM.itemSeconds(w))], ['Starts', w.start ? fmtDT(w.start) : 'Immediately'], ['Ends', w.end ? fmtDT(w.end) : 'No expiry'], ['Screens', w.targets.join(', ')], ['Timelines', w._playlists.map(id => (S.playlists.find(p => p.id === id) || { name: id }).name).join(', ') || 'None'], ['Visibility', w.visibility]].map(([k, v]) => `<tr><td class="muted">${k}</td><td>${esc(v)}</td></tr>`).join('')}</table>
       ${!w.title ? '<p class="small" style="color:var(--red)">Add a headline before publishing.</p>' : ''}
       <div class="row" style="margin-top:14px"><button class="btn ${can('content.approve') ? 'ghost' : ''}" id="wSubmit">Submit for approval</button>${can('content.approve') ? `<button class="btn" id="wPublish" ${w.title ? '' : 'disabled'}>${w.start && Date.parse(w.start) > Date.now() ? 'Approve and schedule' : SERVER ? 'Approve' : 'Publish now'}</button>` : ''}</div>
       ${SERVER ? '<p class="small muted">Approved items reach TVs when their timeline is published.</p>' : ''}</div></div>`;
@@ -755,20 +755,22 @@ V.motion = {
     const lg = Object.assign({ on: true, pos: 'br', size: 'm' }, c.logo || {});
     const title = m.title || c.title || '', text = m.text || c.text || '';
     const opt = (list, val) => list.map(([k, l]) => `<option value="${k}" ${String(val) === k ? 'selected' : ''}>${l}</option>`).join('');
-    const dur = m.duration || GBM.INTRO_DEFAULT_SEC[ui.motion];
-    return `<div class="grid split"><div class="card"><h2>${esc(GBM.INTRO_TEMPLATES[ui.motion])}</h2><div id="moTv">${tv(`player.html?intro=${ui.motion}&embed&t=${Date.now()}`)}</div><p class="small muted">Preview of the saved teaser. Press Save to see your changes here.</p>
+    const dur = m.duration || GBM.teaserSec(S.settings, ui.motion); const isCx = !!m.custom; const base = GBM.teaserBase(S.settings, ui.motion); const words = TEASER_WORDS[base] || TEASER_WORDS.network;
+    return `<div class="grid split"><div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(GBM.teaserName(S.settings, ui.motion))}</h2>${isCx ? '<button class="btn sm ghost" id="moDel" style="color:var(--red)">Delete this teaser</button>' : ''}</div>
+      ${isCx ? `<div class="form" style="margin:10px 0"><label class="f">Teaser name<input type="text" id="moName" maxlength="40" value="${esc(m.name || '')}" placeholder="e.g. Town Hall"></label></div>` : ''}<div id="moTv">${tv(`player.html?intro=${ui.motion}&embed&t=${Date.now()}`)}</div><p class="small muted">Preview of the saved teaser. Press Save to see your changes here.</p>
 
       <div class="mo-step"><span class="mo-n">1</span><b>Choose the look</b></div>
       <div class="mo-looks">
         <label class="mo-look ${vid ? '' : 'on'}"><input type="radio" name="moMode" value="default" ${vid ? '' : 'checked'}><b>GBM animation</b><span>The built-in branded motion graphic (default).</span></label>
         <label class="mo-look ${vid ? 'on' : ''}"><input type="radio" name="moMode" value="video" ${vid ? 'checked' : ''}><b>Our own video</b><span>${m.video ? `Using <b>${esc(m.video.name)}</b>` : 'Upload an MP4 or MOV.'}</span></label>
       </div>
+      ${isCx && !vid ? `<div class="form" style="margin-top:10px"><label class="f">Animation style<select id="moBase">${Object.entries(GBM.INTRO_TEMPLATES).filter(([k]) => k !== 'none').map(([k, l]) => `<option value="${k}" ${base === k ? 'selected' : ''}>${esc(l.replace(/^\d+ · /, ''))}</option>`).join('')}</select><span class="h">Your teaser uses this GBM animation design with your own words, background and length.</span></label></div>` : ''}
       ${vid ? `<div class="mo-up"><button class="btn ${m.video ? 'ghost' : ''}" id="moVidBtn">${m.video ? 'Replace video' : 'Upload video'}</button><input type="file" id="moVid" accept="video/mp4,video/quicktime,video/webm,.mov" hidden><span class="small muted" id="moVidMsg">${m.video ? `${esc(m.video.name)}${m.video.size ? ' · ' + Math.round(m.video.size / 1048576) + ' MB' : ''}` : 'MP4 (H.264) plays on every TV. Up to 300 MB.'}</span></div>` : ''}
 
       <div class="mo-step"><span class="mo-n">2</span><b>Words on screen</b> <span class="small muted">optional · English or Arabic</span></div>
       <div class="form">
-        <label class="f">${vid ? 'Title' : 'Headline'}<input type="text" id="moTitle" maxlength="80" dir="auto" value="${esc(title)}" placeholder="${vid ? 'No title' : esc(TEASER_WORDS[ui.motion][0])}">${vid ? '' : `<span class="h">Replaces “${esc(TEASER_WORDS[ui.motion][0])}”. Leave empty to keep it.</span>`}</label>
-        <label class="f">${vid ? 'Description' : 'Second line'}<input type="text" id="moText" maxlength="140" dir="auto" value="${esc(text)}" placeholder="${vid ? 'Optional second line' : esc(TEASER_WORDS[ui.motion][1])}">${vid ? '' : `<span class="h">Leave empty for: ${esc(TEASER_WORDS[ui.motion][1])}.</span>`}</label>
+        <label class="f">${vid ? 'Title' : 'Headline'}<input type="text" id="moTitle" maxlength="80" dir="auto" value="${esc(title)}" placeholder="${vid ? 'No title' : esc(words[0])}">${vid ? '' : `<span class="h">Replaces “${esc(words[0])}”. Leave empty to keep it.</span>`}</label>
+        <label class="f">${vid ? 'Description' : 'Second line'}<input type="text" id="moText" maxlength="140" dir="auto" value="${esc(text)}" placeholder="${vid ? 'Optional second line' : esc(words[1])}">${vid ? '' : `<span class="h">Leave empty for: ${esc(words[1])}.</span>`}</label>
       </div>
       ${vid ? `<details class="mo-more" ${m.vcfg ? '' : ''}><summary>Text style: font, size, colour, position</summary><div class="form" style="margin-top:8px">
           <label class="f">Font<select id="mvFont">${opt([['inter', 'Modern sans'], ['arabic', 'Arabic (IBM Plex Sans Arabic)'], ['serif', 'Classic serif'], ['impact', 'Bold headline']], c.font)}</select></label>
@@ -797,16 +799,22 @@ V.motion = {
 
       <div class="row" style="justify-content:space-between;margin-top:16px;align-items:center"><button class="btn ghost" id="moReset" title="Back to the built-in animation with its own wording. An uploaded video stays saved.">Restore GBM default</button><button class="btn" id="moSave">Save teaser</button></div>
       <p class="small muted">If an announcement has its own teaser wording or background, it uses the GBM animation.</p></div>
-      <div class="card"><h2>Teaser templates</h2><div class="grid" style="gap:8px">${Object.entries(GBM.INTRO_TEMPLATES).filter(([k]) => k !== 'none').map(([k, l]) => { const c = (S.settings.motion || {})[k]; return `<button class="btn ${k === ui.motion ? '' : 'ghost'}" data-mo="${k}" style="justify-content:space-between">${l}<span class="small">${c && c.mode === 'video' && c.video ? 'our video · ' : c && (c.title || c.text || c.bg || c.duration) ? 'customised · ' : ''}${(c && c.duration) || GBM.INTRO_DEFAULT_SEC[k]}s</span></button>`; }).join('')}</div>
+      <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Teaser templates</h2>${can('content.edit') ? '<button class="btn sm" id="moNew">+ New teaser</button>' : ''}</div><div class="grid" style="gap:8px;margin-top:12px">${GBM.teaserList(S.settings).filter(([k]) => k !== 'none').map(([k, l]) => { const c = (S.settings.motion || {})[k]; return `<button class="btn ${k === ui.motion ? '' : 'ghost'}" data-mo="${k}" style="justify-content:space-between">${esc(l)}<span class="small">${c && c.custom ? 'custom · ' : ''}${c && c.mode === 'video' && c.video ? 'our video · ' : c && !c.custom && (c.title || c.text || c.bg || c.duration) ? 'customised · ' : ''}${GBM.teaserSec(S.settings, k)}s</span></button>`; }).join('')}</div>
       <p class="small muted">Each announcement can show or hide its teaser in the editor. Categories set which template is used by default.</p></div></div>`;
   },
   after() {
     $$('[data-mo]').forEach(b => b.onclick = () => { ui.motion = b.dataset.mo; ui.moMode = null; render(); });
     if (!can('content.edit')) { $$('#view .card:first-child input,#view .card:first-child select,#view .card:first-child button').forEach(x => x.disabled = true); return; }
-    const name = GBM.INTRO_TEMPLATES[ui.motion];
+    const name = GBM.teaserName(S.settings, ui.motion);
+    if ($('#moNew')) $('#moNew').onclick = () => { S.settings.motion = S.settings.motion || {}; const n = GBM.teaserList(S.settings).filter(([k]) => /^cx_/.test(k)).length + 1; const k = 'cx_' + GBM.uid('t').replace(/[^a-z0-9]/gi, '').slice(-8).toLowerCase(); S.settings.motion[k] = { custom: true, name: 'Custom teaser ' + n, base: 'network', mode: 'default', duration: 5, created: new Date().toISOString() }; ui.motion = k; ui.moMode = null; commit('edit', `Created the “Custom teaser ${n}” teaser`); toast('New teaser created. Give it a name, then choose a look.'); render(); setTimeout(() => { const e = $('#moName'); if (e) { e.focus(); e.select(); } }, 50); };
+    if ($('#moDel')) $('#moDel').onclick = () => {
+      const k = ui.motion; const using = S.announcements.filter(a => !a.deleted && a.intro && a.intro.template === k); const b = GBM.teaserBase(S.settings, k);
+      modal(`<h2>Delete “${esc((S.settings.motion[k] || {}).name || 'this teaser')}”?</h2><p>${using.length ? `${using.length} announcement${using.length === 1 ? ' uses' : 's use'} it. They will play the ${esc(GBM.INTRO_TEMPLATES[b].replace(/^\d+ · /, ''))} animation instead.` : 'No announcement uses it.'} An uploaded video stays in the media library.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="moDelGo">Delete teaser</button></div>`);
+      $('#moDelGo').onclick = () => { const nm = (S.settings.motion[k] || {}).name || 'Custom teaser'; using.forEach(a => { a.intro.template = b; }); delete S.settings.motion[k]; ui.motion = 'network'; ui.moMode = null; closeModal(); commit('edit', `Deleted the “${nm}” teaser`); toast('Teaser deleted'); render(); };
+    };
     const cur = () => { S.settings.motion = S.settings.motion || {}; return S.settings.motion[ui.motion] = S.settings.motion[ui.motion] || {}; };
     // switching the look keeps what was typed and only changes which options show
-    $$('[name=moMode]').forEach(r => r.onchange = () => { const keep = { t: $('#moTitle').value, d: $('#moText').value }; ui.moMode = [ui.motion, r.value]; render(); $('#moTitle').value = keep.t; $('#moText').value = keep.d; if (r.value === 'video' && !cur().video) $('#moVid').click(); });
+    $$('[name=moMode]').forEach(r => r.onchange = () => { const keep = { t: $('#moTitle').value, d: $('#moText').value, n: $('#moName') && $('#moName').value }; ui.moMode = [ui.motion, r.value]; render(); $('#moTitle').value = keep.t; $('#moText').value = keep.d; if (keep.n != null && $('#moName')) $('#moName').value = keep.n; if (r.value === 'video' && !cur().video) $('#moVid').click(); });
     if ($('#mvTs')) { $('#mvTs').oninput = e => { $('#mvTsL').textContent = e.target.value + 'px'; }; $('#mvDs').oninput = e => { $('#mvDsL').textContent = e.target.value + 'px'; }; }
     if ($('#mvWhole')) $('#mvWhole').onchange = e => { $('#moDurF').style.display = e.target.value === '1' ? 'none' : ''; };
     if ($('#moVidBtn')) $('#moVidBtn').onclick = () => $('#moVid').click();
@@ -828,12 +836,13 @@ V.motion = {
       commit('edit', mode === 'video' ? `Set the ${name} teaser to play our video` : `${was === 'video' ? 'Switched back to the GBM animation for' : 'Updated'} the ${name} teaser`);
       toast(mode === 'video' ? 'Saved. This teaser plays your video. Publish to send it to TVs.' : was === 'video' ? 'Saved. The GBM animation is back; your video stays saved.' : 'Teaser saved'); render();
     };
-    $('#moReset').onclick = () => { const c = cur(); const keep = c.video ? { video: c.video, vcfg: c.vcfg } : null; S.settings.motion[ui.motion] = keep ? Object.assign({ mode: 'default' }, keep) : {}; if (!keep) delete S.settings.motion[ui.motion]; ui.moMode = null; commit('edit', `Restored the GBM default for the ${name} teaser`); toast(keep ? 'GBM default restored. Your video stays saved under “Our own video”.' : 'GBM default restored'); render(); };
+    $('#moReset').onclick = () => { const c = cur(); if (c.custom) { c.mode = 'default'; c.title = ''; c.text = ''; delete c.bg; ui.moMode = null; commit('edit', `Reset the ${name} teaser to its animation`); toast('Back to its GBM animation. An uploaded video stays saved.'); return render(); } const keep = c.video ? { video: c.video, vcfg: c.vcfg } : null; S.settings.motion[ui.motion] = keep ? Object.assign({ mode: 'default' }, keep) : {}; if (!keep) delete S.settings.motion[ui.motion]; ui.moMode = null; commit('edit', `Restored the GBM default for the ${name} teaser`); toast(keep ? 'GBM default restored. Your video stays saved under “Our own video”.' : 'GBM default restored'); render(); };
   },
   read(c) {
     c.title = $('#moTitle').value.trim(); c.text = $('#moText').value.trim();
+    if (c.custom) { if ($('#moName')) c.name = $('#moName').value.trim() || c.name || 'Custom teaser'; if ($('#moBase')) c.base = $('#moBase').value; }
     const vid = !!$('#mvLogoPos'); const whole = vid && $('#mvWhole').value === '1';
-    if ($('#moDur')) c.duration = Math.min(vid ? 60 : 12, Math.max(2, +$('#moDur').value || GBM.INTRO_DEFAULT_SEC[ui.motion]));
+    if ($('#moDur')) c.duration = Math.min(vid ? 60 : 12, Math.max(2, +$('#moDur').value || GBM.teaserSec(S.settings, ui.motion)));
     if (!vid) return;
     const lp = $('#mvLogoPos').value;
     c.vcfg = Object.assign({}, c.vcfg || {}, { title: c.title, text: c.text, logo: { on: lp !== 'off', pos: lp === 'off' ? ((c.vcfg && c.vcfg.logo && c.vcfg.logo.pos) || 'br') : lp, size: $('#mvLogoSize').value }, whole, sound: $('#mvSound').value === '1' },

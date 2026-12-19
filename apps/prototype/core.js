@@ -45,6 +45,16 @@
     seasonal: '06 · Ramadan & Eid', executive: '07 · Executive Message', minimal: '08 · Minimal Corporate', birthday: '09 · Happy Birthday'
   };
   const INTRO_DEFAULT_SEC = { none: 0, network: 4.5, breaking: 3.5, joiner: 6, tech: 4, national: 5, seasonal: 5, executive: 4.5, minimal: 3, birthday: 5 };
+  // Built-in teasers plus the custom ones made in Motion Graphics (settings.motion keys starting cx_).
+  function teaserList(settings) {
+    const m = (settings && settings.motion) || {}; const out = Object.entries(INTRO_TEMPLATES); let n = out.length - 1;
+    Object.entries(m).filter(([k, v]) => /^cx_/.test(k) && v && v.custom).sort((a, b) => String(a[1].created || '').localeCompare(String(b[1].created || '')))
+      .forEach(([k, v]) => out.push([k, String(++n).padStart(2, '0') + ' · ' + (v.name || 'Custom teaser')]));
+    return out;
+  }
+  function teaserName(settings, k) { const e = teaserList(settings).find(x => x[0] === k); return e ? e[1] : 'Removed teaser'; }
+  function teaserSec(settings, k) { const v = ((settings || {}).motion || {})[k]; return (v && v.duration) || INTRO_DEFAULT_SEC[k] || 5; }
+  function teaserBase(settings, k) { const v = ((settings || {}).motion || {})[k]; return v && v.custom ? (v.base || 'network') : (INTRO_TEMPLATES[k] ? k : 'network'); }
 
   const PRIORITY = { P0: 'Emergency', P1: 'Breaking', P2: 'Time-sensitive', P3: 'Regular', P4: 'Evergreen' };
 
@@ -357,6 +367,6 @@
   }
   if (document.body) watchPasswords(); else document.addEventListener('DOMContentLoaded', watchPasswords);
 
-  global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
+  global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, teaserList, teaserName, teaserSec, teaserBase, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
     heartbeat, heartbeats, logPlay, playLog, whyNot, eligible, activeOverride, itemSeconds, mediaList, mediaPut, mediaURL, dohaTime, dohaDate, hijriDate, fmtDur };
 })(window);

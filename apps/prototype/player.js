@@ -243,14 +243,15 @@
         return it;
       }
     }
-    return GBMIntro.play($('#stage'), tpl, data, seconds);
+    return GBMIntro.play($('#stage'), GBM.teaserBase(GBM.load().settings, tpl), data, seconds);
   }
   async function introLoop(tpl) {
     $('#boot').classList.add('gone'); $('#top').style.display = 'none'; $('#ticker').style.display = 'none'; $('#demo').style.display = 'none';
-    const sample = { national: { title: 'Happy Qatar National Day' }, seasonal: { title: 'Ramadan Kareem', titleAr: 'رمضان كريم' }, joiner: { personName: 'Layla Haddad', personTitle: 'Senior Cloud Architect', personDept: 'Cloud Solutions', initials: 'LH' }, executive: { personName: 'Demo Executive', personTitle: 'General Manager (sample)' }, breaking: { title: 'Fire drill at 11:00 today' }, tech: { title: 'Inside the AI-ready data centre', category: 'Technology News' } }[tpl] || { category: 'Corporate Announcement' };
+    const sample = { national: { title: 'Happy Qatar National Day' }, seasonal: { title: 'Ramadan Kareem', titleAr: 'رمضان كريم' }, joiner: { personName: 'Layla Haddad', personTitle: 'Senior Cloud Architect', personDept: 'Cloud Solutions', initials: 'LH' }, executive: { personName: 'Demo Executive', personTitle: 'General Manager (sample)' }, breaking: { title: 'Fire drill at 11:00 today' }, tech: { title: 'Inside the AI-ready data centre', category: 'Technology News' } }[GBM.teaserBase(GBM.load().settings, tpl)] || { category: 'Corporate Announcement' };
+    const base = GBM.teaserBase(GBM.load().settings, tpl);
     for (;;) {
       const tdef = ((GBM.load().settings || {}).motion || {})[tpl] || {}; const bgURL = tdef.bg ? await GBM.mediaURL(tdef.bg) : null;
-      const it = await startTeaser(tpl, tdef, Object.assign({ lang: lang() }, tpl === 'birthday' ? { personName: 'Sara Ahmed (demo)', initials: 'SA', dobText: '17 December' } : sample, { teaserTitle: tdef.title, teaserText: tdef.text, bgURL, bgKind: tdef.bg && tdef.bg.kind }), tdef.duration || GBM.INTRO_DEFAULT_SEC[tpl] || 4); await it.promise; await new Promise(r => setTimeout(r, 600)); }
+      const it = await startTeaser(tpl, tdef, Object.assign({ lang: lang() }, base === 'birthday' ? { personName: 'Sara Ahmed (demo)', initials: 'SA', dobText: '17 December' } : sample, { teaserTitle: tdef.title, teaserText: tdef.text, bgURL, bgKind: tdef.bg && tdef.bg.kind }), tdef.duration || GBM.INTRO_DEFAULT_SEC[tpl] || 4); await it.promise; await new Promise(r => setTimeout(r, 600)); }
   }
 
   /* ---------- main loop ---------- */
