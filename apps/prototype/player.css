@@ -301,3 +301,13 @@ body.cursor{cursor:default}
 #testgate button{font:700 18px Inter,system-ui,sans-serif;background:#6DBD4F;color:#06142B;border:0;border-radius:10px;padding:14px 26px;cursor:pointer}#testgate p{opacity:.75;font-size:14px;margin-top:16px}
 #soundhint{position:absolute;right:calc(var(--safe)*1%);top:130px;z-index:40;background:rgba(6,20,43,.88);border:2px solid var(--green);color:#fff;font-size:22px;font-weight:600;padding:12px 20px;border-radius:12px}
 #testinfo{position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:90;background:rgba(4,12,28,.78);color:#fff;font:500 15px Inter,system-ui,sans-serif;padding:6px 14px;border-radius:999px;border:1px solid rgba(109,189,79,.6);white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}#testinfo b:first-child{color:#6DBD4F;letter-spacing:.12em;margin-right:6px}#testinfo .tn{color:#F2C94C;font-weight:700}
+.gx-vid{transition:opacity .45s}.gx-vid.out{opacity:0}.gx-vidmedia{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.gx-vtext{position:absolute;left:120px;right:120px;display:flex;flex-direction:column;gap:14px;line-height:1.12;z-index:2}
+.gx-vtext.pos-top{top:110px}.gx-vtext.pos-center{top:50%;transform:translateY(-50%)}.gx-vtext.pos-bottom{bottom:110px}
+.gx-vtext.al-left{align-items:flex-start;text-align:left}.gx-vtext.al-center{align-items:center;text-align:center}.gx-vtext.al-right{align-items:flex-end;text-align:right}
+.gx-vtext.shadow .gx-vt,.gx-vtext.shadow .gx-vd{text-shadow:0 3px 18px rgba(0,0,0,.65),0 1px 3px rgba(0,0,0,.6)}
+.gx-vtext.band .gx-vt,.gx-vtext.band .gx-vd{background:rgba(4,12,28,.72);padding:10px 24px;border-radius:8px}
+.gx-vd{opacity:.95;font-weight:500;line-height:1.3;max-width:1500px}
+.gx-vlogo{position:absolute;z-index:3;height:auto;filter:drop-shadow(0 2px 10px rgba(0,0,0,.45))}
+.gx-vlogo.lp-tl{top:60px;left:70px}.gx-vlogo.lp-tc{top:60px;left:50%;transform:translateX(-50%)}.gx-vlogo.lp-tr{top:60px;right:70px}
+.gx-vlogo.lp-bl{bottom:60px;left:70px}.gx-vlogo.lp-bc{bottom:60px;left:50%;transform:translateX(-50%)}.gx-vlogo.lp-br{bottom:60px;right:70px}.gx-vlogo.lp-c{top:50%;left:50%;transform:translate(-50%,-50%)}

@@ -289,6 +289,35 @@
     return { promise, stop() { cancelAnimationFrame(raf); wrap.remove(); done(); } };
   }
 
+  /* Our own teaser video, with optional title, text and GBM logo over it.
+     cfg: { title, text, font, weight, titleSize, textSize, color, pos, align, band, logo: { on, pos, size }, whole, duration, sound } */
+  const FONTS = { inter: 'Inter,"IBM Plex Sans Arabic",system-ui,sans-serif', arabic: '"IBM Plex Sans Arabic","Noto Sans Arabic",Inter,sans-serif', serif: 'Georgia,"Times New Roman","IBM Plex Sans Arabic",serif', impact: '"Arial Black","Helvetica Neue",Inter,"IBM Plex Sans Arabic",sans-serif' };
+  const LOGO_W = { s: 160, m: 240, l: 360 };
+  function playVideo(el, cfg, url, opts) {
+    cfg = cfg || {}; opts = opts || {};
+    const wrap = document.createElement('div'); wrap.className = 'gx-wrap gx-vid';
+    const v = document.createElement('video'); v.className = 'gx-vidmedia'; v.src = url; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+    v.muted = !(cfg.sound && !opts.muted); wrap.appendChild(v);
+    const hasText = cfg.title || cfg.text;
+    if (hasText) {
+      const box = document.createElement('div'); box.className = `gx-vtext pos-${cfg.pos || 'bottom'} al-${cfg.align || 'center'}${cfg.band === 'band' ? ' band' : cfg.band === 'none' ? '' : ' shadow'}`;
+      box.style.fontFamily = FONTS[cfg.font] || FONTS.inter; box.style.color = /^#[0-9a-f]{6}$/i.test(cfg.color || '') ? cfg.color : '#ffffff';
+      box.innerHTML = (cfg.title ? `<div class="gx-vt" dir="auto" style="font-size:${Math.min(180, Math.max(24, +cfg.titleSize || 96))}px;font-weight:${cfg.weight === 'regular' ? 500 : 800}">${esc(cfg.title)}</div>` : '') + (cfg.text ? `<div class="gx-vd" dir="auto" style="font-size:${Math.min(96, Math.max(16, +cfg.textSize || 40))}px">${esc(cfg.text)}</div>` : '');
+      wrap.appendChild(box);
+    }
+    const lg = cfg.logo || {};
+    if (lg.on) { const im = document.createElement('img'); im.src = opts.logoURL || 'logo.svg'; im.alt = 'GBM'; im.className = 'gx-vlogo lp-' + (lg.pos || 'br'); im.style.width = (LOGO_W[lg.size] || LOGO_W.m) + 'px'; wrap.appendChild(im); }
+    el.appendChild(wrap);
+    let done, timer = 0, finished = false; const promise = new Promise(r => (done = r));
+    const end = () => { if (finished) return; finished = true; clearTimeout(timer); wrap.classList.add('out'); setTimeout(() => { try { v.pause(); } catch (e) {} wrap.remove(); done(); }, 450); };
+    const cap = Math.max(2, +cfg.duration || 6);
+    const arm = () => { const d = isFinite(v.duration) && v.duration > 0 ? v.duration : cap; const secs = cfg.whole ? Math.min(d, 120) : Math.min(cap, d); clearTimeout(timer); timer = setTimeout(end, secs * 1000); };
+    v.onloadedmetadata = arm; v.onended = end; v.onerror = () => { clearTimeout(timer); timer = setTimeout(end, 300); };
+    timer = setTimeout(end, (cfg.whole ? 120 : cap) * 1000 + 4000); // safety net if the video never loads
+    const p = v.play(); if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => {}); });
+    return { promise, stop() { if (finished) return; finished = true; clearTimeout(timer); try { v.pause(); } catch (e) {} wrap.remove(); done(); }, video: v };
+  }
+
   /* Ambient background loop for branded layouts and the fallback screen. */
   function ambient(el, kind) {
     const cv = document.createElement('canvas'); cv.width = W / 2; cv.height = H / 2; cv.className = 'gx-ambient'; el.appendChild(cv);
@@ -313,5 +342,5 @@
     return () => { cancelAnimationFrame(raf); cv.remove(); };
   }
 
-  global.GBMIntro = { play, ambient, scene, esc, TEMPLATES: Object.keys(TEMPLATES) };
+  global.GBMIntro = { play, playVideo, ambient, scene, esc, TEMPLATES: Object.keys(TEMPLATES) };
 })(window);

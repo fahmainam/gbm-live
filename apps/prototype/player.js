@@ -233,12 +233,24 @@
   }
 
   /* ---------- intro gallery mode (?intro=template) ---------- */
+  // A teaser template plays its GBM animation, or the video uploaded for it in Motion Graphics.
+  async function startTeaser(tpl, tdef, data, seconds) {
+    if (tdef && tdef.mode === 'video' && tdef.video) {
+      const url = await GBM.mediaURL(tdef.video);
+      if (url) {
+        const cfg = Object.assign({}, tdef.vcfg || {}, { duration: seconds }); const it = GBMIntro.playVideo($('#stage'), cfg, url, { muted: P.has('muted') || EMBED });
+        if (cfg.sound && global_music_ok()) { GBMMusic.setLevel(0.2, true); it.promise.then(() => GBMMusic.setLevel(1, true)); } // keep music under the video's own sound
+        return it;
+      }
+    }
+    return GBMIntro.play($('#stage'), tpl, data, seconds);
+  }
   async function introLoop(tpl) {
     $('#boot').classList.add('gone'); $('#top').style.display = 'none'; $('#ticker').style.display = 'none'; $('#demo').style.display = 'none';
     const sample = { national: { title: 'Happy Qatar National Day' }, seasonal: { title: 'Ramadan Kareem', titleAr: 'رمضان كريم' }, joiner: { personName: 'Layla Haddad', personTitle: 'Senior Cloud Architect', personDept: 'Cloud Solutions', initials: 'LH' }, executive: { personName: 'Demo Executive', personTitle: 'General Manager (sample)' }, breaking: { title: 'Fire drill at 11:00 today' }, tech: { title: 'Inside the AI-ready data centre', category: 'Technology News' } }[tpl] || { category: 'Corporate Announcement' };
     for (;;) {
       const tdef = ((GBM.load().settings || {}).motion || {})[tpl] || {}; const bgURL = tdef.bg ? await GBM.mediaURL(tdef.bg) : null;
-      const it = GBMIntro.play($('#stage'), tpl, Object.assign({ lang: lang() }, tpl === 'birthday' ? { personName: 'Sara Ahmed (demo)', initials: 'SA', dobText: '17 December' } : sample, { teaserTitle: tdef.title, teaserText: tdef.text, bgURL, bgKind: tdef.bg && tdef.bg.kind }), tdef.duration || GBM.INTRO_DEFAULT_SEC[tpl] || 4); await it.promise; await new Promise(r => setTimeout(r, 600)); }
+      const it = await startTeaser(tpl, tdef, Object.assign({ lang: lang() }, tpl === 'birthday' ? { personName: 'Sara Ahmed (demo)', initials: 'SA', dobText: '17 December' } : sample, { teaserTitle: tdef.title, teaserText: tdef.text, bgURL, bgKind: tdef.bg && tdef.bg.kind }), tdef.duration || GBM.INTRO_DEFAULT_SEC[tpl] || 4); await it.promise; await new Promise(r => setTimeout(r, 600)); }
   }
 
   /* ---------- main loop ---------- */
@@ -269,7 +281,7 @@
           const ph = a.person && a.person.photoId ? await GBM.mediaURL(a.person.photoId) : null;
           const tdef = ((state.settings || {}).motion || {})[a.intro.template] || {};
           const bgm = a.intro.bg ? S_media(a.intro.bg) : tdef.bg || null; const bgURL = bgm ? await GBM.mediaURL(bgm) : null;
-          curIntro = GBMIntro.play($('#stage'), a.intro.template, { teaserTitle: a.intro.title || tdef.title, teaserText: a.intro.text || tdef.text, bgURL, bgKind: bgm && bgm.kind, dobText: a.person && a.person.dob ? dobText(a.person.dob) : '', title: a.title, titleAr: a.titleAr, subtitle: a.subtitle, category: cat.name, categoryAr: cat.ar, lang: lang(), personName: a.person && a.person.name, personTitle: a.person && a.person.title, personDept: a.person && a.person.dept, initials: a.person && a.person.initials, photo: ph, accent: cat.accent }, a.intro.duration);
+          curIntro = await startTeaser(a.intro.template, a.intro.bg || a.intro.title || a.intro.text ? null : tdef, { teaserTitle: a.intro.title || tdef.title, teaserText: a.intro.text || tdef.text, bgURL, bgKind: bgm && bgm.kind, dobText: a.person && a.person.dob ? dobText(a.person.dob) : '', title: a.title, titleAr: a.titleAr, subtitle: a.subtitle, category: cat.name, categoryAr: cat.ar, lang: lang(), personName: a.person && a.person.name, personTitle: a.person && a.person.title, personDept: a.person && a.person.dept, initials: a.person && a.person.initials, photo: ph, accent: cat.accent }, a.intro.duration);
           const r = await Promise.race([curIntro.promise.then(() => 'done'), interrupt.then(() => 'int')]);
           if (r === 'int') { curIntro.stop(); curIntro = null; status = 'interrupted'; logPlay(a, start, status); continue; }
           curIntro = null;
