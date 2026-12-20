@@ -344,7 +344,9 @@
   function dohaTime(d) { return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(d || new Date()); }
   function dohaDate(d, lang) { return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-QA' : 'en-GB', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d || new Date()); }
   function hijriDate(d) { try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(d || new Date()); } catch (e) { return ''; } }
-  function fmtDur(s) { s = Math.round(s); const m = Math.floor(s / 60), r = s % 60; return m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`; }
+  function fmtDur(s) { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60; return h ? `${h}h ${String(m).padStart(2, '0')}m ${String(r).padStart(2, '0')}s` : m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`; }
+  // 01:05:30 style, for playback lengths.
+  function fmtHMS(s) { s = Math.max(0, Math.round(+s || 0)); return [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map(n => String(n).padStart(2, '0')).join(':'); }
 
   // Every password box on any page (sign-in, first password, setup, TV) gets a Show/Hide button.
   function addShowPassword(input) {
@@ -367,6 +369,6 @@
   }
   if (document.body) watchPasswords(); else document.addEventListener('DOMContentLoaded', watchPasswords);
 
-  global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, teaserList, teaserName, teaserSec, teaserBase, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
+  global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, teaserList, teaserName, teaserSec, teaserBase, fmtHMS, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
     heartbeat, heartbeats, logPlay, playLog, whyNot, eligible, activeOverride, itemSeconds, mediaList, mediaPut, mediaURL, dohaTime, dohaDate, hijriDate, fmtDur };
 })(window);
