@@ -79,6 +79,22 @@ section > p.sub{color:var(--muted);margin:0 0 18px;max-width:820px}
 .opt ul{margin:10px 0 0;padding-left:18px;color:#c2d0e6;font-size:13px}
 .opt li{margin:3px 0}
 .opt .warn{color:var(--amber)}
+.az{background:linear-gradient(135deg,rgba(0,120,212,.22),rgba(35,124,118,.18) 55%,rgba(11,23,48,.95));border:1px solid rgba(80,170,255,.6);border-radius:16px;padding:20px 22px;position:relative;box-shadow:0 0 0 1px rgba(80,170,255,.25),0 18px 50px -28px rgba(80,170,255,.8)}
+.az .tag{position:absolute;top:-11px;left:20px;background:#3aa0ff;color:#04101f;font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;letter-spacing:.04em}
+.az .azh{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.az h3{margin:0;font-size:20px}
+.az .why{margin:6px 0 0;color:#cfe0f5;font-size:15px;max-width:760px}
+.az .azh > div:first-child{flex:1;min-width:280px}
+.az .q{text-align:right}
+.az .q b{display:block;font-size:26px;letter-spacing:-.01em}
+.az .q span{font-size:12.5px;color:#9cc6f2}
+.az .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:16px}
+.az .col{background:rgba(5,12,26,.55);border:1px solid rgba(80,170,255,.25);border-radius:12px;padding:12px 14px}
+.az .col h4{margin:0 0 6px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#7cc1ff}
+.az .col ul{margin:0;padding-left:18px;font-size:13px;color:#c9d8ec}
+.az .col li{margin:4px 0}
+.az .col li b{color:#fff;font-weight:600}
+.az .when{margin-top:14px;font-size:13.5px;color:#e4eefb;background:rgba(58,160,255,.12);border-left:3px solid #3aa0ff;padding:10px 12px;border-radius:0 10px 10px 0}
 .chart{margin-top:16px}
 .chart .row{display:grid;grid-template-columns:170px 1fr 120px;gap:10px;align-items:center;margin:8px 0;font-size:13.5px}
 .chart .track{height:16px;background:#10234a;border-radius:6px;overflow:hidden}
@@ -156,6 +172,7 @@ footer{margin-top:50px;color:var(--muted);font-size:12.5px;border-top:1px solid 
         <div class="card chart"><b style="font-size:14px">Cost per year, side by side</b><div id="chart"></div></div>
       </div>
     </div>
+    <div id="azbox" style="margin-top:22px"></div>
   </section>
 
   <section id="compare" class="fade">
@@ -289,7 +306,6 @@ footer{margin-top:50px;color:var(--muted);font-size:12.5px;border-top:1px solid 
         'R2 media storage: ' + (r2 ? usd(r2) + ' a year' : 'free (under 10 GB)'),
         'Company sign-in with two-factor: ' + (access ? usd(access) + ' a year (' + st + ' users)' : 'free (up to 50 users)'),
         pro ? 'Cloudflare Pro: USD 240 a year' : 'Cloudflare Free plan on the domain'] },
-      { k: 'Azure Qatar Central', quote: true, items: ['Keeps data inside Qatar', 'Needs a rebuild of the server part for Azure services', 'Price: get a quote from the Azure calculator or GBM\u2019s Microsoft partner'] }
     ];
     var box = $('#opts'); box.textContent = '';
     opts.forEach(function (o) {
@@ -300,6 +316,7 @@ footer{margin-top:50px;color:var(--muted);font-size:12.5px;border-top:1px solid 
       var ul = el('ul'); o.items.forEach(function (t) { var li = el('li', /NOT|OVER/.test(t) ? 'warn' : null, t); ul.appendChild(li); }); c.appendChild(ul);
       box.appendChild(c);
     });
+    var az = $('#azbox'); az.textContent = ''; az.appendChild(azureCard());
     var max = Math.max.apply(null, opts.filter(function (o) { return !o.quote; }).map(function (o) { return o.y; }).concat([1]));
     var ch = $('#chart'); ch.textContent = '';
     opts.filter(function (o) { return !o.quote; }).forEach(function (o) {
@@ -309,6 +326,25 @@ footer{margin-top:50px;color:var(--muted);font-size:12.5px;border-top:1px solid 
     $('#cmpRec').textContent = usd(opts[2].y) + ' (' + qar(opts[2].y) + ') a year for ' + g + ' GB of media';
   }
   ['#gb', '#tv', '#staff', '#dom', '#pro'].forEach(function (s) { $(s).addEventListener('input', calc); $(s).addEventListener('change', calc); });
+
+  /* ---------- Azure Qatar Central: full-width, priced by quote ---------- */
+  function azureCard() {
+    var c = el('div', 'az'); c.appendChild(el('span', 'tag', 'IF DATA MUST STAY IN QATAR'));
+    var h = el('div', 'azh'); var l = el('div');
+    l.appendChild(el('h3', null, 'Azure Qatar Central (Doha region)'));
+    l.appendChild(el('p', 'why', 'Choose this only if GBM policy or a client contract requires announcements, staff names and media to be stored inside Qatar. Cloudflare cannot promise that; Azure\u2019s Qatar Central region can. It also fits GBM\u2019s Microsoft 365 sign-in.'));
+    h.appendChild(l); var q = el('div', 'q'); q.appendChild(el('b', null, 'Quote needed')); q.appendChild(el('span', null, 'Azure did not publish Qatar Central prices we could read on 21 Dec 2026')); h.appendChild(q); c.appendChild(h);
+    var cols = el('div', 'cols');
+    [['What GBM gets', [['Data stays in Qatar', ' (database, media and backups in the Doha region)'], ['Microsoft Entra ID sign-in', ' with two-factor, using GBM\u2019s existing accounts'], ['One supplier', ' for Microsoft 365 and the app, under GBM\u2019s Microsoft agreement']]],
+     ['What it takes', [['Server part rebuilt', ' for Azure: the screens, dashboard and player stay the same'], ['Estimate: 3\u20135 weeks', ' of one developer\u2019s time (assumption, not a quote)'], ['More to run', ': several Azure services to set up, patch and monitor instead of one Cloudflare app']]],
+     ['Services to price', [['App Service or Container Apps', ': runs the server'], ['Azure SQL Database or Cosmos DB', ': accounts, content, audit log'], ['Blob Storage', ': videos, images and music (GB from the slider above)'], ['Web PubSub', ': live updates to TVs'], ['Front Door with WAF', ': HTTPS, custom domain, attack filtering']]],
+     ['How to get the price', [['Azure pricing calculator', ': pick region Qatar Central and add the five services'], ['Or ask GBM\u2019s Microsoft partner', ' for a yearly quote with GBM\u2019s discount'], ['Check availability', ': confirm each service is offered in Qatar Central']]]
+    ].forEach(function (g) { var col = el('div', 'col'); col.appendChild(el('h4', null, g[0])); var ul = el('ul'); g[1].forEach(function (it) { var li = el('li'); li.appendChild(el('b', null, it[0])); li.appendChild(document.createTextNode(it[1])); ul.appendChild(li); }); col.appendChild(ul); cols.appendChild(col); });
+    c.appendChild(cols);
+    var g = +$('#gb').value, tv = +$('#tv').value, st = +$('#staff').value;
+    c.appendChild(el('div', 'when', 'For the quote, use your numbers from the sliders: ' + g + ' GB of media, ' + tv + ' screens and ' + st + ' dashboard users. Compare the yearly total with the recommended Cloudflare option above before deciding.'));
+    return c;
+  }
 
   /* ---------- live status ---------- */
   function tile(label, value, note, pct) {
