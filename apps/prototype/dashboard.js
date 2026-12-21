@@ -568,15 +568,22 @@ V.timeline = {
   tick() { if (!$('#modal').classList.contains('on') && !document.querySelector('.blk.dragging') && !document.querySelector('[data-rs]:active') && !(document.activeElement && document.activeElement.tagName === 'SELECT')) { const y = scrollY, x = $('.tl') && $('.tl').scrollLeft; $('#view').innerHTML = this.html(); this.after(); scrollTo(0, y); if ($('.tl')) $('.tl').scrollLeft = x; } }
 };
 document.addEventListener('keydown', e => V.timeline.key(e));
+document.addEventListener('toggle', e => { const t = e.target; if (t && t.dataset && t.dataset.pcsec) (ui.pcOpen || (ui.pcOpen = {}))[t.dataset.pcsec] = t.open; }, true);
 function publishCard(pl) {
   const tvs = S.screens.filter(s => s.playlist === pl.id);
   const ok = [], skip = [];
   pl.items.forEach(id => { const a = byId(id); if (!a) return; const why = GBM.whyNot(a, Date.now()); (why ? skip : ok).push([a, why]); });
   const canOk = can('content.approve');
-  const fix = (a, why) => canOk && ['draft', 'awaiting approval'].includes(why) && !(a.category === 'government' && !a.verified) ? ` <button class="btn sm" data-tlok="${a.id}">Approve so it plays</button>` : '';
+  const fix = (a, why) => canOk && ['draft', 'awaiting approval'].includes(why) && !(a.category === 'government' && !a.verified) ? `<button class="pc-first ok" data-tlok="${a.id}" title="Approve so it plays">✓ Approve</button>` : '';
   const why2 = w => ({ draft: 'draft, not approved yet', 'awaiting approval': 'waiting for approval', hidden: 'hidden', scheduled: 'scheduled for later', expired: 'expired', 'unverified source': 'government source not verified yet', rejected: 'rejected' })[w] || w;
-  const order = `<div class="pc-order"><b>${SERVER ? 'TVs and the Test player play' : 'Screens play'} in this order (${ok.length}):</b> ${ok.length ? ok.map(([a], i) => `<span class="pc-n"><i>${i + 1}</i><em>${esc(a.title || 'Untitled')}</em>${i && (can('content.edit') || HRC.includes(a.category)) ? `<button class="pc-first" data-plfirst="${a.id}" title="Play this first">⇤ first</button>` : ''}</span>`).join('') : '<span class="muted">nothing is ready to play</span>'}</div>
-    ${skip.length ? `<div class="pc-skip"><b>Skipped (${skip.length}), in the timeline but not playing:</b><ul>${skip.map(([a, w]) => `<li>${esc(a.title || 'Untitled')} · <span class="muted">${esc(why2(w))}</span>${fix(a, w)}</li>`).join('')}</ul></div>` : ''}`;
+  const op = ui.pcOpen || (ui.pcOpen = {});
+  const meta = a => `${esc((C[a.category] || {}).name || '')} · ${GBM.fmtDur(GBM.itemSeconds(a))}`;
+  const stripe = a => `style="--cc:${(C[a.category] || {}).color || '#6DBD4F'}"`;
+  const peek = ok.slice(0, 3).map(([a], i) => `${i + 1} ${esc(a.title || 'Untitled')}`).join(' · ') + (ok.length > 3 ? ` · +${ok.length - 3} more` : '');
+  const order = `<details class="pc-sec" data-pcsec="order" ${op.order ? 'open' : ''}><summary><span class="pc-sum">${SERVER ? 'Play order on TVs and the Test player' : 'Play order on screens'}</span><span class="pc-cnt">${ok.length}</span><span class="pc-peek">${ok.length ? peek : 'nothing is ready to play'}</span></summary>
+    ${ok.length ? `<div class="pc-grid">${ok.map(([a], i) => `<div class="pc-card" ${stripe(a)}><span class="pc-no">${i + 1}</span><div class="pc-body"><div class="pc-t" title="${esc(a.title || 'Untitled')}">${esc(a.title || 'Untitled')}</div><div class="pc-m">${meta(a)}</div></div>${i && (can('content.edit') || HRC.includes(a.category)) ? `<button class="pc-first" data-plfirst="${a.id}" title="Play this first">⇤ First</button>` : ''}</div>`).join('')}</div>` : ''}</details>
+    ${skip.length ? `<details class="pc-sec skip" data-pcsec="skip" ${op.skip ? 'open' : ''}><summary><span class="pc-sum">Skipped, in the timeline but not playing</span><span class="pc-cnt warn">${skip.length}</span><span class="pc-peek">${[...new Set(skip.map(([, w]) => why2(w)))].map(esc).join(' · ')}</span></summary>
+    <div class="pc-grid">${skip.map(([a, w]) => `<div class="pc-card off" ${stripe(a)}><span class="pc-no">–</span><div class="pc-body"><div class="pc-t" title="${esc(a.title || 'Untitled')}">${esc(a.title || 'Untitled')}</div><div class="pc-m"><span class="pc-why">${esc(why2(w))}</span></div></div>${fix(a, w)}</div>`).join('')}</div></details>` : ''}`;
   if (!SERVER) return `<div class="pubcard pc"><div class="pc-st ok">✓ In this preview, changes reach screens straight away.</div>${order}</div>`;
   const p = pubInfo(pl.id) || {}; const canPub = can('publish.timeline') || can('publish.all');
   const saving = R.timer || R.pushing;
