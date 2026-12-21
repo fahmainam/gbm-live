@@ -640,8 +640,13 @@ export class Hub extends DurableObject {
       const sid = k.slice(5, 21); const tv = x.deviceId ? tvs[x.deviceId] : null;
       if (x.kind === 'tv' && (!tv || !tv.signedIn)) continue;
       const seen = Math.max(this.live['s:' + sid] || 0, tv && this.live[x.deviceId] ? this.live[x.deviceId].lastSeen || 0 : 0, tv ? tv.lastSeen || 0 : 0);
-      out.push({ sid, kind: x.kind, userId: u.id, name: u.name, username: u.username, role: u.role, created: x.created || (tv && tv.signedInAt) || null,
+      out.push({ sid, kind: x.kind, timeline: tv ? tv.timeline : null, allowed: u.timelines && u.timelines.length ? u.timelines : null, userId: u.id, name: u.name, username: u.username, role: u.role, created: x.created || (tv && tv.signedInAt) || null,
         lastActive: seen || null, online: online.has(sid), device: describeUA(x.ua), tvName: tv ? tv.name : (x.devName || ''), tvLocation: tv ? tv.location : (x.devLoc || ''), me: sid === String(myHash || '').slice(0, 16) });
+    }
+    // Screens playing a broadcast link have no account; list them too, so every screen is in one place.
+    for (const sh of await this.shareList()) for (const [vid, v] of Object.entries((this.live['share:' + sh.id] || {}).viewers || {})) {
+      if (now - v.at > 70e3 || sh.expired) continue;
+      out.push({ sid: 'lk_' + vid, kind: 'link', timeline: sh.timeline, allowed: null, userId: 'link:' + sh.id, name: 'Broadcast link · ' + sh.name, username: 'no account', role: '', created: null, lastActive: v.at, online: true, device: v.device, tvName: '', tvLocation: '', me: false });
     }
     return out.sort((a, b) => (b.online - a.online) || ((b.lastActive || 0) - (a.lastActive || 0)));
   }
