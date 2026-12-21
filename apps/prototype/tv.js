@@ -17,10 +17,23 @@
   }
   if (!R.user) return loginForm();
   if (R.user.mustChange) return changeForm();
-  if (!R.tv) return message('This TV could not load its broadcast. Check the connection.', true);
-  if (!R.tv.timeline) return message(`Signed in as ${esc(R.tv.user)}, but no timeline has been published for this account yet. A Super Admin or Broadcast Admin needs to press Publish.`, true);
-  start();
-  setupMenu();
+  begin();
+
+  function begin() {
+    if (!R.tv) return message('This TV could not load its broadcast. Check the connection.', true);
+    if (!R.tv.timeline) return message(`Signed in as ${esc(R.tv.user)}, but no timeline has been published for this account yet. A Super Admin or Broadcast Admin needs to press Publish.`, true);
+    const g = document.getElementById('tvgate'); if (g) g.remove();
+    start();
+    setupMenu();
+  }
+  // Carry on in the same page after signing in, instead of reloading it. The press that signed the TV in
+  // then also counts as the tap browsers ask for before they play sound, so the music starts by itself.
+  async function continueHere() {
+    await GBM.boot('tv');
+    if (!R.user) return loginForm();
+    if (R.user.mustChange) return changeForm();
+    begin();
+  }
 
   function shell(html) {
     let el = document.getElementById('tvgate');
@@ -57,7 +70,7 @@
       const r = await R.api('POST', '/login', { kind: 'tv', username: el.querySelector('#tgUser').value, password: el.querySelector('#tgPass').value, device: Object.assign({ id: deviceId() }, info) });
       if (!r.ok) { err.textContent = r.data.error || 'Could not sign in.'; return; }
       if (r.data.user && r.data.user.mustChange) return changeForm(el.querySelector('#tgPass').value);
-      location.reload();
+      continueHere();
     };
   }
   // First sign-in with a one-time password: choose a new one right here, on any device.
@@ -79,12 +92,13 @@
       if (n !== el.querySelector('#tgNew2').value) { err.textContent = 'The two new passwords do not match.'; return; }
       const r = await R.api('POST', '/password', { current: temp || el.querySelector('#tgCur').value, password: n });
       if (!r.ok) { err.textContent = r.data.error || 'Could not change the password.'; return; }
-      location.reload();
+      continueHere();
     };
   }
   async function signOut() { await R.api('POST', '/logout?as=tv'); location.reload(); }
   // TV menu: press M (or the remote's Menu / OK long-press mapped to M) to switch timeline or sign out.
   function setupMenu() {
+    if (setupMenu.done) return; setupMenu.done = true;
     document.addEventListener('keydown', e => {
       if (e.key !== 'm' && e.key !== 'M' && e.key !== 'ContextMenu') return;
       if (document.getElementById('tvmenu')) return document.getElementById('tvmenu').remove();
@@ -93,7 +107,7 @@
         ${R.tv.choices.length > 1 ? `<p class="tg-sub">Timeline</p>${R.tv.choices.map(c => `<button class="tg-btn ${c.id === R.tv.timeline ? '' : 'ghost'}" data-tl="${esc(c.id)}">${esc(c.name)}</button>`).join('')}` : ''}
         <button class="tg-btn ghost" id="tmOut">Sign out of this TV</button><button class="tg-btn ghost" id="tmClose">Close</button></div>`;
       document.body.appendChild(el);
-      el.querySelectorAll('[data-tl]').forEach(b => b.onclick = async () => { await R.api('POST', '/tv/timeline', { timeline: b.dataset.tl }); location.reload(); });
+      el.querySelectorAll('[data-tl]').forEach(b => b.onclick = async () => { await R.api('POST', '/tv/timeline', { timeline: b.dataset.tl }); el.remove(); await R.pull(); R.emit({ t: 'state', why: 'reset' }); });
       el.querySelector('#tmOut').onclick = signOut; el.querySelector('#tmClose').onclick = () => el.remove();
       (el.querySelector('[data-tl]') || el.querySelector('#tmClose')).focus();
     });
