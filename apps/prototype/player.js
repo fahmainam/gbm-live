@@ -8,7 +8,10 @@
   const PREVIEW = P.get('preview');           // play a single announcement in a loop
   const FORCE_CONCEPT = P.get('concept');
   const EMBED = P.has('embed');
-  const TEST = P.has('test');           // test player opened from the dashboard: like a TV, but not counted as one
+  const TEST = P.has('test');
+  // Dashboard frames (Live broadcast, home) stay silent until someone asks for sound: the 🔊 button, or double-click for full screen.
+  const EMBED_SOUND = EMBED && !PREVIEW && !P.has('intro') && !P.has('muted');
+  let soundOn = false, soundByBtn = false;           // test player opened from the dashboard: like a TV, but not counted as one
   let state = GBM.load();
   let idx = 0, lastCat = null, cur = null, curIntro = null, stopScene = null, generation = 0;
   let interrupt = null; const newInterrupt = () => { let r; const p = new Promise(x => (r = x)); p.fire = r; return p; };
@@ -152,7 +155,7 @@
       } else if (url && m.kind === 'video') {
         v.innerHTML = `<video class="media-bg" muted playsinline loop src="${url}"></video><video class="media-fit" playsinline src="${url}"></video>`;
         videoEl = v.querySelector('.media-fit'); const bgv = v.querySelector('.media-bg');
-        videoEl.muted = !state.settings.audio || P.has('muted') || (a.volume === 0); videoEl.volume = (a.volume ?? 80) / 100;
+        videoEl.muted = !state.settings.audio || P.has('muted') || (a.volume === 0) || (EMBED && !soundOn); videoEl.volume = (a.volume ?? 80) / 100;
         const ok = await new Promise(r => { videoEl.onloadeddata = () => r(true); videoEl.onerror = () => r(false); setTimeout(() => r(videoEl.readyState >= 2), 4000); });
         if (ok && videoEl.videoWidth && videoEl.videoHeight > videoEl.videoWidth * .9) v.classList.add('tall'); // phone-shaped video: centred with blurred fill
         if (ok) { try { await videoEl.play(); } catch (e) { videoEl.muted = true; try { await videoEl.play(); } catch (e2) {} } bgv.play().catch(() => {}); return { videoEl }; }
@@ -238,7 +241,7 @@
     if (tdef && tdef.mode === 'video' && tdef.video) {
       const url = await GBM.mediaURL(tdef.video);
       if (url) {
-        const cfg = Object.assign({}, tdef.vcfg || {}, { duration: tdef.duration || seconds }); const it = GBMIntro.playVideo($('#stage'), cfg, url, { muted: P.has('muted') || EMBED });
+        const cfg = Object.assign({}, tdef.vcfg || {}, { duration: tdef.duration || seconds }); const it = GBMIntro.playVideo($('#stage'), cfg, url, { muted: P.has('muted') || (EMBED && !soundOn) });
         if (cfg.sound && global_music_ok()) { GBMMusic.setLevel(0.2, true); it.promise.then(() => GBMMusic.setLevel(1, true)); } // keep music under the video's own sound
         return it;
       }
@@ -360,7 +363,28 @@
   $('#bootname').textContent = screenCfg().name;
   // Background music: TVs only, never in dashboard previews or muted links.
   function syncMusic() { if (!global_music_ok()) return; GBMMusic.configure((state.settings || {}).music, GBM.mediaURL); }
-  function global_music_ok() { return window.GBMMusic && !EMBED && !PREVIEW && !P.has('muted'); }
+  function global_music_ok() { return window.GBMMusic && (!EMBED || (EMBED_SOUND && soundOn)) && !PREVIEW && !P.has('muted'); }
+  // Turn sound on or off in a dashboard frame. Only one frame plays sound at a time.
+  const soundBus = EMBED_SOUND && window.BroadcastChannel ? new BroadcastChannel('gbmlive-sound') : null;
+  const frameId = Math.random().toString(36).slice(2);
+  function setSound(on, byBtn) {
+    if (!EMBED_SOUND || on === soundOn) { if (byBtn !== undefined) soundByBtn = on && byBtn; paintSoundBtn(); return; }
+    soundOn = on; soundByBtn = on && !!byBtn;
+    if (on) { if (soundBus) soundBus.postMessage({ on: frameId }); syncMusic(); } else if (window.GBMMusic) GBMMusic.configure({ mode: 'off' });
+    const v = document.querySelector('#visual video.media-fit');
+    if (v && cur) { v.muted = !on || !state.settings.audio || cur.volume === 0; if (on) v.play().catch(() => {}); }
+    if (on && cur) musicFor(cur, v);
+    paintSoundBtn();
+  }
+  function paintSoundBtn() { const b = document.getElementById('sndbtn'); if (b) { b.textContent = soundOn ? '🔊 Sound on' : '🔇 Sound off'; b.classList.toggle('on', soundOn); b.title = soundOn ? 'Turn the sound off' : 'Hear the background music and video sound'; } }
+  if (EMBED_SOUND) {
+    const b = document.createElement('button'); b.id = 'sndbtn'; b.type = 'button'; document.body.appendChild(b); paintSoundBtn();
+    b.addEventListener('click', e => { e.stopPropagation(); setSound(!soundOn, true); });
+    b.addEventListener('dblclick', e => e.stopPropagation());
+    if (soundBus) soundBus.onmessage = e => { if (e.data && e.data.on && e.data.on !== frameId) setSound(false); };
+    // Double-click makes the frame full screen: play sound there, and stop again on leaving unless 🔊 was pressed.
+    document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) setSound(true); else if (!soundByBtn) setSound(false); });
+  }
   // How loud the music is under an item: full, dipped under a video with sound, or paused.
   function musicFor(a, videoEl) {
     if (!global_music_ok()) return;
@@ -376,8 +400,8 @@
     g.querySelector('#tgGo').onclick = () => { document.documentElement.requestFullscreen?.().catch(() => {}); g.remove(); syncMusic(); };
   }
   // Browsers block sound until someone taps or presses a key; say so on screen instead of staying silent.
-  if (global_music_ok()) setInterval(() => {
-    const blockedNow = GBMMusic.state.suspended; let h = document.getElementById('soundhint');
+  if (window.GBMMusic && (!EMBED || EMBED_SOUND) && !PREVIEW) setInterval(() => {
+    const blockedNow = global_music_ok() && GBMMusic.state.suspended; let h = document.getElementById('soundhint');
     if (blockedNow && !h) { h = document.createElement('div'); h.id = 'soundhint'; h.textContent = '🔇 Tap the screen or press OK to turn on the background music'; document.getElementById('stage').appendChild(h); }
     if (!blockedNow && h) h.remove();
   }, 1500);

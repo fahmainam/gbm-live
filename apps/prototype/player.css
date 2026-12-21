@@ -312,3 +312,5 @@ body.cursor{cursor:default}
 .gx-vlogo.lp-tl{top:60px;left:70px}.gx-vlogo.lp-tc{top:60px;left:50%;transform:translateX(-50%)}.gx-vlogo.lp-tr{top:60px;right:70px}
 .gx-vlogo.lp-bl{bottom:60px;left:70px}.gx-vlogo.lp-bc{bottom:60px;left:50%;transform:translateX(-50%)}.gx-vlogo.lp-br{bottom:60px;right:70px}.gx-vlogo.lp-c{top:50%;left:50%;transform:translate(-50%,-50%)}
 .gx-minimal .gx-msub{color:var(--navy);font-size:30px;margin-top:12px;opacity:.75;animation-delay:1.3s}
+
+#sndbtn{position:fixed;left:10px;bottom:calc(9vh + 6px);z-index:60;font:600 13px Inter,system-ui,sans-serif;color:#fff;background:rgba(6,20,43,.82);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;cursor:pointer}#sndbtn.on{border-color:#6DBD4F;background:rgba(18,60,30,.88)}#sndbtn:focus-visible{outline:2px solid #6DBD4F;outline-offset:2px}
