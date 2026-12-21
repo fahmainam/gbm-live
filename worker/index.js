@@ -171,6 +171,7 @@ export class Hub extends DurableObject {
       if (upm && m === 'POST' && upm[2]) return this.uploadDone(user, upm[1]);
       if (path === '/sessions' && m === 'GET') { if (!can('users.manage')) return fail(403, 'Only Super Admins see who is signed in.'); return json({ sessions: await this.sessionList(tokenHash) }); }
       const ssm = path.match(/^\/sessions\/([a-f0-9]{16})$/);
+      if (ssm && m === 'PATCH') { if (!can('users.manage')) return fail(403, 'Only Super Admins can rename devices.'); return this.sessionName(req, user, ssm[1]); }
       if (ssm && m === 'DELETE') { if (!can('users.manage')) return fail(403, 'Only Super Admins can sign people out.'); return this.sessionDrop(user, ssm[1], tokenHash); }
       if (path === '/users' && m === 'GET' && !can('users.manage')) return fail(403, 'Only Super Admins manage users.');
       if (path === '/users' && m === 'GET') return json({ users: (await this.users()).map(u => this.pub(u)), roles: roleNames(st.data.settings), defaults: DEFAULT_ROLE_PERMS, hrCategories: HR_CATEGORIES });
@@ -254,14 +255,15 @@ export class Hub extends DurableObject {
       this.notify({ t: 'tvs' });
       return this.startSession(user, 'tv', deviceId, req);
     }
-    await this.audit(user, 'Signed in');
-    return this.startSession(user, 'dash', null, req);
+    const dv = b.device || {}; const devName = String(dv.name || '').trim().slice(0, 60), devLoc = String(dv.location || '').trim().slice(0, 60);
+    await this.audit(user, 'Signed in' + (devName ? ` on ${devName}${devLoc ? ' (' + devLoc + ')' : ''}` : ''));
+    return this.startSession(user, 'dash', null, req, { devName, devLoc });
   }
 
-  async startSession(user, kind, deviceId, req) {
+  async startSession(user, kind, deviceId, req, extra) {
     const token = randHex(32); const ttl = kind === 'tv' ? TV_TTL : DASH_TTL;
     const ua = req ? String(req.headers.get('user-agent') || '').slice(0, 300) : '';
-    await this.ctx.storage.put('sess:' + await sha256(token), { userId: user.id, kind, deviceId: deviceId || null, exp: Date.now() + ttl * 1000, created: new Date().toISOString(), ua });
+    await this.ctx.storage.put('sess:' + await sha256(token), { userId: user.id, kind, deviceId: deviceId || null, exp: Date.now() + ttl * 1000, created: new Date().toISOString(), ua, devName: (extra && extra.devName) || '', devLoc: (extra && extra.devLoc) || '' });
     return json({ ok: true, user: this.pub(user), device: deviceId || null }, 200, { 'set-cookie': cookie(kind === 'tv' ? TV_COOKIE : DASH_COOKIE, token, ttl) });
   }
 
@@ -608,9 +610,18 @@ export class Hub extends DurableObject {
       if (x.kind === 'tv' && (!tv || !tv.signedIn)) continue;
       const seen = Math.max(this.live['s:' + sid] || 0, tv && this.live[x.deviceId] ? this.live[x.deviceId].lastSeen || 0 : 0, tv ? tv.lastSeen || 0 : 0);
       out.push({ sid, kind: x.kind, userId: u.id, name: u.name, username: u.username, role: u.role, created: x.created || (tv && tv.signedInAt) || null,
-        lastActive: seen || null, online: online.has(sid), device: describeUA(x.ua), tvName: tv ? tv.name : '', tvLocation: tv ? tv.location : '', me: sid === String(myHash || '').slice(0, 16) });
+        lastActive: seen || null, online: online.has(sid), device: describeUA(x.ua), tvName: tv ? tv.name : (x.devName || ''), tvLocation: tv ? tv.location : (x.devLoc || ''), me: sid === String(myHash || '').slice(0, 16) });
     }
     return out.sort((a, b) => (b.online - a.online) || ((b.lastActive || 0) - (a.lastActive || 0)));
+  }
+  async sessionName(req, admin, sid) {
+    const b = await req.json().catch(() => ({})); const name = String(b.name || '').trim().slice(0, 60), loc = String(b.location || '').trim().slice(0, 60);
+    const hit = [...(await this.ctx.storage.list({ prefix: 'sess:' + sid }))][0]; if (!hit) return fail(404, 'That sign-in has already ended.');
+    const [k, x] = hit;
+    if (x.kind === 'tv' && x.deviceId) { const tvs = (await this.ctx.storage.get('tvs')) || {}; const t = tvs[x.deviceId]; if (t) { t.name = name || t.name; t.location = loc; await this.ctx.storage.put('tvs', tvs); this.notify({ t: 'tvs' }, 'dash'); } }
+    else { x.devName = name; x.devLoc = loc; await this.ctx.storage.put(k, x); }
+    await this.audit(admin, `Named a signed-in device “${name || 'no name'}”${loc ? ' (' + loc + ')' : ''}`);
+    return json({ ok: true });
   }
   async sessionDrop(admin, sid, myHash) {
     if (sid === String(myHash || '').slice(0, 16)) return fail(400, 'This is your own sign-in. Use Sign out at the top instead.');

@@ -674,6 +674,7 @@ const ServerScreens = {
       <label class="small muted">Person<select id="ssWho" style="width:auto;min-width:180px"><option value="">Everyone</option></select></label>
       <label class="small muted">Signed in to<select id="ssKind" style="width:auto"><option value="">Dashboard and TV player</option><option value="dash">Dashboard</option><option value="tv">TV player</option></select></label>
       <label class="small muted">Device<select id="ssDev" style="width:auto"><option value="">All devices</option><option value="tv">TVs</option><option value="computer">Computers</option><option value="phone">Phones</option><option value="tablet">Tablets</option><option value="other">Other</option></select></label>
+      <label class="small muted">Location<select id="ssLoc" style="width:auto;min-width:150px"><option value="">All locations</option></select></label>
       <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ssOn"> Online now only</label>
       <span class="small muted" id="ssSum" style="flex:1;text-align:right"></span></div>
     <div id="ssRows"><div class="small muted">Loading…</div></div></div>` : ''}
@@ -740,24 +741,29 @@ const ServerScreens = {
     const who = $('#ssWho'); const keep = who.dataset.want || who.value; who.dataset.want = '';
     const people = [...new Map(all.map(x => [x.userId, x])).values()].sort((a, b) => a.name.localeCompare(b.name));
     who.innerHTML = '<option value="">Everyone</option>' + people.map(p => `<option value="${esc(p.userId)}">${esc(p.name)} (${all.filter(x => x.userId === p.userId).length})</option>`).join(''); who.value = people.some(p => p.userId === keep) ? keep : '';
-    const f = { who: who.value, kind: $('#ssKind').value, dev: $('#ssDev').value, on: $('#ssOn').checked };
-    const rows = all.filter(x => (!f.who || x.userId === f.who) && (!f.kind || x.kind === f.kind) && (!f.dev || x.device.type === f.dev) && (!f.on || x.online));
+    const lsel = $('#ssLoc'); const lkeep = lsel.dataset.want || lsel.value; lsel.dataset.want = ''; const locs = [...new Set(all.map(x => x.tvLocation || ''))].sort();
+    lsel.innerHTML = '<option value="">All locations</option>' + locs.map(l => `<option value="${esc(l || '-')}">${l ? esc(l) : 'No location set'}</option>`).join(''); lsel.value = locs.some(l => (l || '-') === lkeep) ? lkeep : '';
+    const f = { who: who.value, kind: $('#ssKind').value, dev: $('#ssDev').value, on: $('#ssOn').checked, loc: lsel.value };
+    const rows = all.filter(x => (!f.loc || (x.tvLocation || '-') === f.loc) && (!f.who || x.userId === f.who) && (!f.kind || x.kind === f.kind) && (!f.dev || x.device.type === f.dev) && (!f.on || x.online));
     $('#ssSum').textContent = `${all.length} sign-in${all.length === 1 ? '' : 's'} · ${people.length} ${people.length === 1 ? 'person' : 'people'} · ${all.filter(x => x.online).length} online now`;
     const roles = R.roles || {}; const ago = t => t ? fmtDT(new Date(t).toISOString()) : '—';
     if (!rows.length) { el.innerHTML = '<div class="empty">No sign-ins match these filters.</div>'; return; }
     el.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>Person</th><th>Signed in to</th><th>Device</th><th>Status</th><th>Signed in</th><th></th></tr></thead><tbody>${rows.map(x => `<tr>
       <td><b>${esc(x.name)}</b>${x.me ? ' <span class="chip">You, here</span>' : ''}<div class="small muted">${esc(x.username)} · ${esc(roles[x.role] || x.role)}</div></td>
-      <td>${x.kind === 'tv' ? `TV player<div class="small muted">${esc(x.tvName)}${x.tvLocation ? ' · ' + esc(x.tvLocation) : ''}</div>` : 'Dashboard'}</td>
-      <td>${esc(x.device.label)}</td>
+      <td>${x.kind === 'tv' ? 'TV player' : 'Dashboard'}</td>
+      <td>${x.tvName ? `<b>${esc(x.tvName)}</b>${x.tvLocation ? ` <span class="small muted">· ${esc(x.tvLocation)}</span>` : ''}<div class="small muted">${esc(x.device.label)}</div>` : `${esc(x.device.label)}<div class="small muted">No name given</div>`}</td>
       <td>${x.online ? '<span class="chip ok"><span class="dot on"></span>Online</span>' : `<span class="small muted">Last active ${ago(x.lastActive)}</span>`}</td>
       <td class="small">${x.created ? fmtDT(x.created) : '—'}</td>
-      <td style="text-align:right">${x.me ? '' : `<button class="btn sm ghost" data-ssout="${esc(x.sid)}" style="color:var(--red)">Sign out</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+      <td style="text-align:right"><div class="row" style="gap:4px;justify-content:flex-end"><button class="btn sm ghost" data-ssname="${esc(x.sid)}">Name &amp; location</button>${x.me ? '' : `<button class="btn sm ghost" data-ssout="${esc(x.sid)}" style="color:var(--red)">Sign out</button>`}</div></td></tr>`).join('')}</tbody></table></div>`;
+    $$('[data-ssname]').forEach(b => b.onclick = () => { const x = ui.sessions.find(z => z.sid === b.dataset.ssname);
+      modal(`<h2>Name this device</h2><p class="small muted">${esc(x.name)} · ${x.kind === 'tv' ? 'TV player' : 'Dashboard'} · ${esc(x.device.label)}</p><div class="form" style="grid-template-columns:1fr 1fr"><label class="f">Device name<input type="text" id="snN" maxlength="60" value="${esc(x.tvName || '')}" placeholder="e.g. Reception TV"></label><label class="f">Location<input type="text" id="snL" maxlength="60" value="${esc(x.tvLocation || '')}" placeholder="e.g. Ground floor"></label></div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="snGo">Save</button></div>`);
+      $('#snN').focus(); $('#snGo').onclick = async () => { const r2 = await R.api('PATCH', '/sessions/' + x.sid, { name: $('#snN').value, location: $('#snL').value }); closeModal(); toast(r2.ok ? 'Device name saved' : (r2.data.error || 'Could not save')); ServerScreens.loadSessions(); if (x.kind === 'tv') R.refreshTvs(); }; });
     $$('[data-ssout]').forEach(b => b.onclick = async () => { const x = ui.sessions.find(z => z.sid === b.dataset.ssout); const r2 = await R.api('DELETE', '/sessions/' + x.sid); toast(r2.ok ? `${x.name} is signed out on ${x.device.label}.` : (r2.data.error || 'Could not sign out')); ServerScreens.loadSessions(); });
   },
   after() {
     this.update(); this.loadShares(); this.loadSessions(); ui.ssAt = Date.now();
-    const sf = ui.ssF || {}; if ($('#ssKind')) { $('#ssKind').value = sf.kind || ''; $('#ssDev').value = sf.dev || ''; $('#ssOn').checked = !!sf.on; $('#ssWho').dataset.want = sf.who || ''; }
-    ['#ssWho', '#ssKind', '#ssDev', '#ssOn'].forEach(id => { const e = $(id); if (e) e.onchange = () => { ui.ssF = { who: $('#ssWho').value, kind: $('#ssKind').value, dev: $('#ssDev').value, on: $('#ssOn').checked }; this.paintSessions(); }; });
+    const sf = ui.ssF || {}; if ($('#ssKind')) { $('#ssKind').value = sf.kind || ''; $('#ssDev').value = sf.dev || ''; $('#ssOn').checked = !!sf.on; $('#ssWho').dataset.want = sf.who || ''; $('#ssLoc').dataset.want = sf.loc || ''; }
+    ['#ssWho', '#ssKind', '#ssDev', '#ssOn', '#ssLoc'].forEach(id => { const e = $(id); if (e) e.onchange = () => { ui.ssF = { who: $('#ssWho').value, kind: $('#ssKind').value, dev: $('#ssDev').value, on: $('#ssOn').checked, loc: $('#ssLoc').value }; this.paintSessions(); }; });
     const rf = $('#ssRef'); if (rf) rf.onclick = () => { this.loadSessions(); this.loadShares(); };
     const mk = $('#shMake'); if (mk) mk.onclick = async () => {
       mk.disabled = true; const r = await R.api('POST', '/shares', { timeline: $('#shTl').value, name: $('#shName').value, concept: $('#shLook').value, lang: $('#shLang').value, days: +$('#shDays').value }); mk.disabled = false;
@@ -1071,11 +1077,15 @@ function serverLogin() {
   const el = loginShell(`<h1 id="lgT">Sign in to GBM LIVE</h1><p class="muted">Broadcast control for GBM Qatar office screens.</p>
     <form id="lgF"><label>Username<input type="text" id="lgU" required autocapitalize="none" spellcheck="false" autocomplete="username"></label>
     <label>Password<input type="password" id="lgP" required autocomplete="current-password"></label>
+    <label>Device name <span class="small muted">(optional)</span><input type="text" id="lgDN" maxlength="60" placeholder="e.g. Reception TV, Faham's laptop" value="${esc((JSON.parse(localStorage.getItem('gbmlive.devinfo') || '{}')).name || '')}"></label>
+    <label>Location <span class="small muted">(optional)</span><input type="text" id="lgDL" maxlength="60" placeholder="e.g. Ground floor, Marketing office" value="${esc((JSON.parse(localStorage.getItem('gbmlive.devinfo') || '{}')).location || '')}"></label>
+    <p class="small muted" style="margin:-4px 0 8px">Shown to Super Admins in Screen Management, so they know which device is signed in.</p>
     <p class="small lg-err" id="lgErr" role="alert"></p><button class="btn" type="submit">Sign in</button></form>
     <p class="small muted">Your username and first password come from a GBM LIVE Super Admin. Forgot your password? Ask a Super Admin to reset it.</p>`);
   el.querySelector('#lgF').onsubmit = async e => {
     e.preventDefault(); const err = el.querySelector('#lgErr'); err.textContent = '';
-    const r = await R.api('POST', '/login', { kind: 'dash', username: $('#lgU').value, password: $('#lgP').value });
+    const dev = { name: $('#lgDN').value.trim(), location: $('#lgDL').value.trim() }; localStorage.setItem('gbmlive.devinfo', JSON.stringify(dev));
+    const r = await R.api('POST', '/login', { kind: 'dash', username: $('#lgU').value, password: $('#lgP').value, device: dev });
     if (!r.ok) return err.textContent = r.data.error || 'Could not sign in.';
     location.reload();
   };
