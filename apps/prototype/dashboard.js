@@ -187,7 +187,13 @@ V.list = {
     const tf = ui.tlf || 'any', cf = ui.catf || 'any';
     const extra = a => (tf === 'any' || (tf === 'none' ? !tlOf(a).length : tlOf(a).some(p => p.id === tf))) && (cf === 'any' || a.category === cf);
     const base = S.announcements.filter(a => a.id[0] !== '_' && extra(a));
-    const rows = base.filter(match);
+    // Play order: a chosen timeline lists its items start to end; "All timelines" follows each timeline in turn.
+    const selPl = tf !== 'any' && tf !== 'none' ? S.playlists.find(p => p.id === tf) : null;
+    const playN = {}; S.playlists.forEach(p => { let n = 0; playN[p.id] = {}; p.items.forEach(id => { const x = byId(id); if (x && !GBM.whyNot(x, Date.now())) playN[p.id][id] = ++n; }); });
+    const sortKey = a => { if (selPl) return selPl.items.indexOf(a.id); for (let k = 0; k < S.playlists.length; k++) { const i = S.playlists[k].items.indexOf(a.id); if (i >= 0) return k * 1e5 + i; } return 1e9; };
+    const rows = base.filter(match).map((a, i) => [a, sortKey(a), i]).sort((x, y) => (x[1] - y[1]) || (x[2] - y[2])).map(x => x[0]);
+    const canDrag = !!selPl && can('content.edit') && ui.filter !== 'deleted';
+    ui.listPl = selPl ? selPl.id : null;
     const usedCats = [...new Set(S.announcements.filter(a => a.id[0] !== '_').map(a => a.category))].filter(k => C[k]);
     return `<div class="row" style="gap:12px;margin-bottom:12px;align-items:flex-end;flex-wrap:wrap">
       <label class="small muted">Broadcast timeline<select id="lTl" style="width:auto;min-width:200px"><option value="any">All timelines</option>${S.playlists.map(p => `<option value="${esc(p.id)}" ${tf === p.id ? 'selected' : ''}>${esc(p.name)} (${S.announcements.filter(a => a.id[0] !== '_' && !a.deleted && p.items.includes(a.id)).length})</option>`).join('')}<option value="none" ${tf === 'none' ? 'selected' : ''}>Not in any timeline</option></select></label>
@@ -195,10 +201,12 @@ V.list = {
       ${tf !== 'any' || cf !== 'any' ? '<button class="btn sm ghost" id="lClr">Clear filters</button>' : ''}
       <span class="small muted" style="flex:1;min-width:240px">Hide and Delete affect the announcement on every timeline it is in. To take it off just one timeline, use Remove from timeline on the Broadcast Timeline page.</span></div>
     <div class="steps">${F.map(([k, l]) => `<button data-f="${k}" class="${ui.filter === k ? 'on' : ''}">${l} (${base.filter(a => { const o = ui.filter; ui.filter = k; const r = match(a); ui.filter = o; return r; }).length})</button>`).join('')}</div>
-    <div class="card scroll"><table class="stack"><thead><tr><th></th><th>Announcement</th><th>Timelines</th><th>Category</th><th>Status</th><th>Schedule (Doha)</th><th>Visibility</th><th style="text-align:right">Actions</th></tr></thead><tbody>
-    ${rows.map(a => `<tr><td><span class="sw" style="background:${C[a.category].color};box-shadow:inset -4px 0 0 ${C[a.category].accent}"></span></td>
+    ${selPl ? `<div style="margin-bottom:12px">${publishCard(selPl)}</div>` : ''}
+    <p class="small ${selPl ? '' : 'muted'}" style="margin:0 0 10px">${selPl ? (canDrag ? `Listed in play order for <b>${esc(selPl.name)}</b>, start to end. <b>Drag a row by ⠿</b> (or use ↑ ↓) to change the order. It saves at once; then press <b>Publish this order</b> so TVs play it.` : `Listed in play order for <b>${esc(selPl.name)}</b>, start to end.`) : 'Listed in play order: General from start to end, then the next timeline. To change the order by drag and drop, pick one timeline under Broadcast timeline.'}</p>
+    <div class="card scroll"><table class="stack lst"><thead><tr>${selPl ? '<th style="width:74px">Order</th>' : ''}<th></th><th>Announcement</th><th>Timelines</th><th>Category</th><th>Status</th><th>Schedule (Doha)</th><th>Visibility</th><th style="text-align:right">Actions</th></tr></thead><tbody>
+    ${rows.map(a => `<tr ${canDrag && selPl.items.includes(a.id) ? `draggable="true" data-drag="${a.id}"` : ''}>${selPl ? `<td class="ord">${canDrag ? `<span class="dh" title="Drag to change the order" aria-hidden="true">⠿</span>` : ''}<b>${playN[selPl.id][a.id] ? playN[selPl.id][a.id] : '–'}</b>${canDrag ? `<span class="ud"><button class="btn sm ghost" data-lmv="-1" data-id="${a.id}" aria-label="Move ${esc(a.title)} up">↑</button><button class="btn sm ghost" data-lmv="1" data-id="${a.id}" aria-label="Move ${esc(a.title)} down">↓</button></span>` : ''}</td>` : ''}<td><span class="sw" style="background:${C[a.category].color};box-shadow:inset -4px 0 0 ${C[a.category].accent}"></span></td>
       <td><b>${esc(a.title)}</b><div class="small muted">${esc(a.subtitle)}</div>${a.titleAr ? `<div class="small ar" dir="rtl" style="text-align:left">${esc(a.titleAr)}</div>` : ''}</td>
-      <td class="small">${tlOf(a).length ? tlOf(a).map(p => `<span class="chip" style="margin:0 4px 4px 0;display:inline-block">${esc(p.name)}</span>`).join('') : '<span class="muted">Not in any timeline</span>'}</td>
+      <td class="small">${tlOf(a).length ? tlOf(a).map(p => { const n = playN[p.id][a.id]; const w = n ? '' : GBM.whyNot(a, Date.now()); return `<span class="chip ${n ? 'ok' : ''}" style="margin:0 4px 4px 0;display:inline-block" title="${n ? `Plays ${n} of ${Object.keys(playN[p.id]).length} on ${esc(p.name)}` : `In ${esc(p.name)} but not playing: ${esc(w || '')}`}">${esc(p.name)} · ${n ? '▶ ' + n : 'skipped'}</span>`; }).join('') : '<span class="muted">Not in any timeline</span>'}</td>
       <td class="small">${esc(C[a.category].name)}<div class="muted">${a.priority} · ${GBM.fmtDur(GBM.itemSeconds(a))}</div></td><td>${chip(statusOf(a))}</td>
       <td class="small">${a.start ? 'From ' + fmtDT(a.start) : 'Now'}<div class="muted">${a.end ? 'Until ' + fmtDT(a.end) : 'No expiry'}</div></td><td class="small">${esc(a.visibility)}</td>
       <td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">
@@ -211,7 +219,7 @@ V.list = {
         <button class="btn sm ghost" data-a="hide" data-id="${a.id}">${a.hidden ? 'Unhide' : 'Hide'}</button>
         <button class="btn sm ghost" data-a="dup" data-id="${a.id}">Duplicate</button>
         <button class="btn sm ghost" data-a="del" data-id="${a.id}" style="color:var(--red)">Delete</button>`}
-      </div>${a.reviewNote ? `<div class="small muted">Reviewer: ${esc(a.reviewNote)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No announcements in this view.</div></td></tr>'}
+      </div>${a.reviewNote ? `<div class="small muted">Reviewer: ${esc(a.reviewNote)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="${canDrag ? 9 : 8}"><div class="empty">No announcements in this view.</div></td></tr>'}
     </tbody></table></div>`;
   },
   after() {
@@ -219,6 +227,24 @@ V.list = {
     if ($('#lTl')) $('#lTl').onchange = e => { ui.tlf = e.target.value; render(); };
     if ($('#lCat')) $('#lCat').onchange = e => { ui.catf = e.target.value; render(); };
     if ($('#lClr')) $('#lClr').onclick = () => { ui.tlf = 'any'; ui.catf = 'any'; render(); };
+    const pl = ui.listPl && S.playlists.find(p => p.id === ui.listPl);
+    if (pl) {
+      const move = (id, to) => { const from = pl.items.indexOf(id); if (from < 0) return; to = Math.max(0, Math.min(pl.items.length - 1, to)); if (to === from) return; pl.items.splice(from, 1); pl.items.splice(to, 0, id); commit('edit', `Changed the order of “${pl.name}”`); toast(SERVER ? 'Order saved. Press Publish this order to send it to TVs.' : 'Order saved'); };
+      if ($('#tPublish')) $('#tPublish').onclick = () => publishTimeline(pl);
+      $$('[data-plfirst]').forEach(b => b.onclick = () => move(b.dataset.plfirst, 0));
+      $$('[data-tlok]').forEach(b => b.onclick = () => { const a = byId(b.dataset.tlok); if (!a) return; a.status = 'approved'; a.publishedAt = new Date().toISOString(); commit('edit', `Approved “${a.title}”`); toast(SERVER ? 'Approved. Press Publish this order to send it to TVs.' : 'Approved'); });
+      // ↑ ↓ jump over the rows shown in this list, so filtered-out items keep their place
+      $$('[data-lmv]').forEach(b => b.onclick = () => { const vis = $$('[data-drag]').map(r => r.dataset.drag); const k = vis.indexOf(b.dataset.id) + (+b.dataset.lmv); if (k < 0 || k >= vis.length) return; move(b.dataset.id, pl.items.indexOf(vis[k])); });
+      let dragId = null; const clear = () => $$('tr.drop-before, tr.drop-after').forEach(r => r.classList.remove('drop-before', 'drop-after'));
+      $$('[data-drag]').forEach(r => {
+        r.ondragstart = e => { if (e.target.closest('button')) return e.preventDefault(); dragId = r.dataset.drag; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); };
+        r.ondragend = () => { r.classList.remove('dragging'); clear(); dragId = null; };
+        r.ondragover = e => { if (!dragId || dragId === r.dataset.drag) return; e.preventDefault(); const b = r.getBoundingClientRect(); clear(); r.classList.add(e.clientY < b.top + b.height / 2 ? 'drop-before' : 'drop-after'); };
+        r.ondragleave = () => r.classList.remove('drop-before', 'drop-after');
+        r.ondrop = e => { e.preventDefault(); if (!dragId || dragId === r.dataset.drag) return; const after = r.classList.contains('drop-after'); clear();
+          const src = dragId; const items = pl.items.filter(x => x !== src); let t = items.indexOf(r.dataset.drag) + (after ? 1 : 0); items.splice(t, 0, src); move(src, items.indexOf(src)); };
+      });
+    }
     $$('[data-a]').forEach(b => b.onclick = () => {
       const a = byId(b.dataset.id); const act = b.dataset.a;
       if (act === 'preview') return previewModal(a.id);
