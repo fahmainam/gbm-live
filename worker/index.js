@@ -114,7 +114,8 @@ export class Hub extends DurableObject {
       if (path === '/setup' && m === 'POST') return this.setup(req);
       if (path === '/login' && m === 'POST') return this.login(req);
       if (path === '/logout' && m === 'POST') return this.logout(req, url);
-      if (path.startsWith('/media/') && m === 'GET') return this.mediaGet(req, path.slice(7));
+      if (path.startsWith('/media/') && m === 'GET') return this.mediaGet(req, path.slice(7), url);
+      if (path === '/share/feed' && m === 'GET') return this.shareFeed(url);
 
       const kind = url.searchParams.get('as') === 'tv' || req.headers.get('x-gbm-client') === 'tv' ? 'tv' : 'dash';
       const ses = await this.session(req, kind);
@@ -138,6 +139,13 @@ export class Hub extends DurableObject {
       if (path === '/preview/feed' && m === 'GET') { const id = url.searchParams.get('device'); const tvs = (await this.ctx.storage.get('tvs')) || {}; if (!tvs[id]) return fail(404, 'No such TV.'); const owner = (await this.users()).find(u => u.id === tvs[id].userId) || user; return this.tvFeed(owner, { deviceId: id }); }
       if (path === '/state' && m === 'PUT') return this.putState(req, user, perms, st);
       if (path === '/publish' && m === 'POST') return this.publish(req, user, perms, st);
+      if (path === '/shares' || path.startsWith('/shares/')) {
+        if (!can('screens.manage')) return fail(403, 'Your role cannot manage broadcast links.');
+        if (path === '/shares' && m === 'GET') return json({ shares: await this.shareList() });
+        if (path === '/shares' && m === 'POST') return this.shareCreate(req, user, st);
+        const sm = path.match(/^\/shares\/(sh_[a-f0-9]{12})$/);
+        if (sm && m === 'DELETE') return this.shareRevoke(user, sm[1]);
+      }
       if (path === '/media' || path.startsWith('/media/upload')) { if (!can('content.edit') && !can('content.hr') && !can('settings.manage')) return fail(403, 'Your role cannot upload media.'); }
       if (path === '/media' && m === 'POST') return this.mediaPut(req, user);
       if (path === '/media/upload' && m === 'POST') return this.uploadStart(req, user);
@@ -566,6 +574,58 @@ export class Hub extends DurableObject {
       publishedAt: tl ? tl.at : null
     });
   }
+  /* ----- broadcast links: watch one published timeline without signing in ----- */
+  async shareList() {
+    const sh = (await this.ctx.storage.get('shares')) || {};
+    return Object.values(sh).filter(x => !x.revoked).map(x => Object.assign({}, x, { lastSeen: (this.live['share:' + x.id] || {}).at || x.lastSeen || null, expired: !!(x.expires && Date.parse(x.expires) < Date.now()) }));
+  }
+  async shareCreate(req, user, st) {
+    const b = await req.json().catch(() => ({}));
+    const pl = (st.data.playlists || []).find(x => x.id === b.timeline); if (!pl) return fail(404, 'No such timeline.');
+    const days = [1, 7, 30, 90, 365].includes(+b.days) ? +b.days : 30;
+    const sh = (await this.ctx.storage.get('shares')) || {};
+    if (Object.values(sh).filter(x => !x.revoked).length >= 50) return fail(400, 'Turn off some old links first (50 at most).');
+    const id = 'sh_' + hex(crypto.getRandomValues(new Uint8Array(6))), key = hex(crypto.getRandomValues(new Uint8Array(24)));
+    sh[id] = { id, key, timeline: pl.id, name: String(b.name || pl.name).trim().slice(0, 60) || pl.name, concept: ['network', 'studio', 'minimal'].includes(b.concept) ? b.concept : 'network', lang: ['en', 'ar', 'bi'].includes(b.lang) ? b.lang : 'en', created: new Date().toISOString(), by: user.name, expires: new Date(Date.now() + days * 864e5).toISOString() };
+    await this.ctx.storage.put('shares', sh);
+    await this.audit(user, `Made a broadcast link “${sh[id].name}” for the “${pl.name}” timeline (${days} days)`);
+    return json({ share: sh[id] });
+  }
+  async shareRevoke(user, id) {
+    const sh = (await this.ctx.storage.get('shares')) || {}; if (!sh[id]) return fail(404, 'No such link.');
+    sh[id].revoked = new Date().toISOString(); sh[id].key = null; await this.ctx.storage.put('shares', sh);
+    await this.audit(user, `Turned off the broadcast link “${sh[id].name}”`);
+    return json({ ok: true });
+  }
+  async shareByKey(k) {
+    if (!k || !/^[a-f0-9]{48}$/.test(k)) return null;
+    const sh = (await this.ctx.storage.get('shares')) || {};
+    const x = Object.values(sh).find(v => v.key && safeEqual(v.key, k));
+    if (!x || x.revoked || (x.expires && Date.parse(x.expires) < Date.now())) return null;
+    return x;
+  }
+  async shareState(x) {
+    const p = (await this.ctx.storage.get('published')) || { timelines: {}, anns: {} };
+    const tl = p.timelines[x.timeline]; if (!tl) return null;
+    const st = await this.getState(); const items = tl.items;
+    return {
+      tv: { id: 'share_' + x.id, name: x.name, location: '', user: 'Broadcast link', timeline: tl.id, choices: [] },
+      state: {
+        announcements: items.map(id => p.anns[id]).filter(Boolean),
+        playlists: [{ id: tl.id, name: tl.name, items }],
+        screens: [{ id: 'share_' + x.id, name: x.name, location: '', playlist: tl.id, concept: x.concept || 'network', lang: x.lang || 'en' }],
+        settings: p.settings || {}, ticker: p.ticker || [], override: st.data.override || null, media: []
+      },
+      publishedAt: tl.at
+    };
+  }
+  async shareFeed(url) {
+    const x = await this.shareByKey(url.searchParams.get('k'));
+    if (!x) return fail(404, 'This broadcast link is turned off or has expired. Ask a GBM LIVE admin for a new one.');
+    this.live['share:' + x.id] = { at: Date.now() };
+    const f = await this.shareState(x); if (!f) return fail(404, 'Nothing has been published on this timeline yet.');
+    return json(Object.assign({ server: true }, f), 200, { 'x-robots-tag': 'noindex, nofollow' });
+  }
   async tvChooseTimeline(req, user, sess) {
     const b = await req.json().catch(() => ({}));
     const allowed = user.timelines && user.timelines.length ? user.timelines : ((await this.getState()).data.playlists || []).map(p => p.id);
@@ -671,9 +731,14 @@ export class Hub extends DurableObject {
     for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128));
     await this.ctx.storage.delete('mup:' + id);
   }
-  async mediaGet(req, id) {
+  async mediaGet(req, id, url) {
     if (!/^md_[a-f0-9]{16}$/.test(id)) return fail(404, 'Not found');
-    if (!(await this.session(req, 'dash')) && !(await this.session(req, 'tv'))) return fail(401, 'Please sign in.');
+    if (!(await this.session(req, 'dash')) && !(await this.session(req, 'tv'))) {
+      // A broadcast link may load only the media its own published broadcast uses.
+      const sh = await this.shareByKey(url && url.searchParams.get('k'));
+      if (!sh) return fail(401, 'Please sign in.');
+      const feed = await this.shareState(sh); if (!feed || !JSON.stringify(feed.state).includes(id)) return fail(404, 'Not found');
+    }
     const meta = await this.ctx.storage.get('mmeta:' + id); if (!meta) return fail(404, 'Not found');
     let start = 0, end = meta.size - 1, status = 200; const range = req.headers.get('range');
     const rm = range && range.match(/bytes=(\d*)-(\d*)/);

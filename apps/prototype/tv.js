@@ -7,6 +7,13 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const start = () => { const s = document.createElement('script'); s.src = 'player.js'; document.body.appendChild(s); };
   const R = GBM.remote;
+  // Broadcast link (player.html?share=…): plays one published timeline with no sign-in.
+  if (P.get('share')) {
+    try { const h = await fetch('/api/health', { cache: 'no-store' }); if (!(await h.json()).server) throw 0; } catch (e) { return message('Broadcast links work on the hosted GBM LIVE site only.'); }
+    R.on = true; R.kind = 'share'; R.shareKey = P.get('share');
+    const r = await R.pull(); if (!r.ok) return message(esc(r.data.error || 'This broadcast link does not work.'));
+    return start();
+  }
   const on = await GBM.boot(asDash ? 'dash' : 'tv');
   if (!on) return start();
   if (asDash) {

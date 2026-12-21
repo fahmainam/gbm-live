@@ -261,7 +261,7 @@
   async function mediaURL(id) {
     if (!id) return null; if (typeof id === 'object') { if (id.src) return id.src; id = id.id; if (!id) return null; }
     if (urlCache[id]) return urlCache[id];
-    if (/^md_[a-f0-9]{16}$/.test(id)) return '/api/media/' + id;
+    if (/^md_[a-f0-9]{16}$/.test(id)) return '/api/media/' + id + (remote.shareKey ? '?k=' + remote.shareKey : '');
     if (remote.on) return null;
     const d = await db();
     const blob = await new Promise((res) => { const g = d.transaction('m').objectStore('m').get(id); g.onsuccess = () => res(g.result); g.onerror = () => res(null); });
@@ -277,6 +277,10 @@
     },
     emit(m) { remote.listeners.forEach(f => { try { f(m); } catch (e) { console.error(e); } }); },
     async pull(feedFor) {
+      if (remote.kind === 'share') {
+        const r = await remote.api('GET', '/share/feed?k=' + encodeURIComponent(remote.shareKey)); if (!r.ok) return r;
+        remote.cache = r.data.state; remote.tv = r.data.tv; remote.publishedAt = r.data.publishedAt; return r;
+      }
       if (remote.kind === 'tv' || feedFor) {
         const r = await remote.api('GET', !feedFor ? '/tv/feed' : /^tl:/.test(feedFor) ? '/preview/timeline?id=' + encodeURIComponent(feedFor.slice(3)) + '&concept=' + encodeURIComponent(remote.testLook || '') : '/preview/feed?device=' + encodeURIComponent(feedFor)); if (!r.ok) return r;
         if (feedFor) remote.feedFor = feedFor;
@@ -308,6 +312,12 @@
       if (remote.again) { remote.again = false; remote.push(); }
     },
     connect() {
+      // A broadcast link has no account, so it checks for a new published version every 20 seconds instead.
+      if (remote.kind === 'share') {
+        if (remote.poll) return; let sig = JSON.stringify(remote.cache);
+        remote.poll = setInterval(async () => { const r = await remote.pull(); if (!r.ok) { if (r.status === 404) location.reload(); return; } const n = JSON.stringify(remote.cache); if (n !== sig) { sig = n; remote.emit({ t: 'state', why: 'published' }); } }, 20000);
+        return;
+      }
       if (remote.ws || !remote.user) return;
       const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws?as=' + remote.kind);
       remote.ws = ws; let ping;

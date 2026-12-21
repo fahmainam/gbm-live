@@ -4,7 +4,7 @@
   const $ = s => document.querySelector(s);
   const esc = GBMIntro.esc;
   const P = new URLSearchParams(location.search + '&' + location.hash.slice(1));
-  const SCREEN = (GBM.remote.on && GBM.remote.kind === 'tv' && GBM.remote.tv) ? GBM.remote.tv.id : (P.get('screen') || 'reception');
+  const SCREEN = (GBM.remote.on && (GBM.remote.kind === 'tv' || GBM.remote.kind === 'share') && GBM.remote.tv) ? GBM.remote.tv.id : (P.get('screen') || 'reception');
   const PREVIEW = P.get('preview');           // play a single announcement in a loop
   const FORCE_CONCEPT = P.get('concept');
   const EMBED = P.has('embed');

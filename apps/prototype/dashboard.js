@@ -667,7 +667,34 @@ const LocalScreens = {
 const ServerScreens = {
   html() {
     return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Signed-in TVs</h2><div class="row" style="gap:6px"><button class="btn ghost" id="shareDash">Dashboard link</button><button class="btn" data-tvlink>TV sign-in link &amp; QR</button></div></div>
-    <p class="small muted">A TV appears here once someone signs it in at <code>${esc(location.origin)}/player</code> with a TV account. It plays the published version of its timeline. On the TV, press M on the keyboard or remote to switch timeline or sign out.</p><div id="scrRows"></div></div>`;
+    <p class="small muted">A TV appears here once someone signs it in at <code>${esc(location.origin)}/player</code> with a TV account. It plays the published version of its timeline. On the TV, press M on the keyboard or remote to switch timeline or sign out.</p><div id="scrRows"></div></div>
+    ${can('screens.manage') ? `<div class="card" style="margin-top:14px"><h2 style="margin:0 0 6px">Broadcast links <span class="small muted">· no sign-in</span></h2>
+    <p class="small muted" style="margin-top:0">A broadcast link plays the published version of one timeline on any TV, computer or phone browser, without a GBM LIVE account. <b style="color:#F2C14E">Anyone who has the link can watch</b>, so share it only with the people and screens that should see that timeline. Each link expires, and you can turn it off here at any time.</p>
+    <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));align-items:end">
+      <label class="f">Timeline<select id="shTl">${S.playlists.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+      <label class="f">Link name<input type="text" id="shName" maxlength="60" placeholder="e.g. Majlis TV"></label>
+      <label class="f">Look<select id="shLook"><option value="network">network</option><option value="studio">studio</option><option value="minimal">minimal</option></select></label>
+      <label class="f">Language<select id="shLang"><option value="en">English</option><option value="ar">Arabic</option><option value="bi">Bilingual</option></select></label>
+      <label class="f">Works for<select id="shDays"><option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">1 year</option></select></label>
+      <button class="btn" id="shMake">Create link</button></div>
+    <div id="shRows" style="margin-top:12px"><div class="small muted">Loading links…</div></div></div>` : ''}`;
+  },
+  async loadShares() {
+    const el = $('#shRows'); if (!el) return;
+    const r = await R.api('GET', '/shares'); if (!$('#shRows')) return;
+    if (!r.ok) { el.innerHTML = `<div class="small" style="color:var(--red)">${esc(r.data.error || 'Could not load the links.')}</div>`; return; }
+    const list = r.data.shares.sort((a, b) => b.created.localeCompare(a.created)); ui.shares = list;
+    if (!list.length) { el.innerHTML = '<div class="empty">No broadcast links yet.</div>'; return; }
+    const tlName = id => (S.playlists.find(p => p.id === id) || { name: id }).name;
+    el.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>Link</th><th>Timeline</th><th>Expires</th><th>Last opened</th><th></th></tr></thead><tbody>${list.map(x => `<tr>
+      <td><b>${esc(x.name)}</b><div class="small muted">${esc(x.concept)} · ${esc(x.lang)} · made by ${esc(x.by)}</div></td><td>${esc(tlName(x.timeline))}</td>
+      <td>${x.expired ? '<span class="chip bad">Expired</span>' : fmtDT(x.expires)}</td><td class="small">${x.lastSeen ? fmtDT(new Date(x.lastSeen).toISOString()) : 'Not opened yet'}</td>
+      <td><div class="row" style="gap:4px;justify-content:flex-end">${x.expired ? '' : `<button class="btn sm" data-shcopy="${esc(x.id)}">Copy link</button><button class="btn sm ghost" data-shqr="${esc(x.id)}">QR</button>`}<button class="btn sm ghost" data-shoff="${esc(x.id)}" style="color:var(--red)">${x.expired ? 'Remove' : 'Turn off'}</button></div></td></tr>`).join('')}</tbody></table></div>`;
+    const urlOf = x => `${location.origin}/player.html?share=${x.key}`;
+    const byId2 = id => ui.shares.find(x => x.id === id);
+    $$('[data-shcopy]').forEach(b => b.onclick = async () => { const u = urlOf(byId2(b.dataset.shcopy)); try { await navigator.clipboard.writeText(u); toast('Broadcast link copied'); } catch (e) { shareLink('Broadcast link', u, 'Open this address on the TV, computer or phone that should play the broadcast.', SHARE_NOTE); } });
+    $$('[data-shqr]').forEach(b => b.onclick = () => { const x = byId2(b.dataset.shqr); shareLink(`Broadcast link · ${x.name}`, urlOf(x), 'Open this address on the TV, computer or phone that should play the broadcast, or scan the QR code with a phone.', SHARE_NOTE); });
+    $$('[data-shoff]').forEach(b => b.onclick = async () => { const x = byId2(b.dataset.shoff); const r2 = await R.api('DELETE', '/shares/' + x.id); toast(r2.ok ? `“${x.name}” turned off. Screens using it stop within a minute.` : (r2.data.error || 'Could not turn it off')); ServerScreens.loadShares(); });
   },
   update() {
     const el = $('#scrRows'); if (!el) return;
@@ -691,7 +718,15 @@ const ServerScreens = {
     $$('[data-watch]').forEach(b => b.onclick = () => { const s = S.screens.find(z => z.id === b.dataset.watch); modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(s.name)}</h2><button class="btn sm ghost" data-close>Close</button></div><div style="margin-top:12px">${tv('player.html?screen=' + encodeURIComponent(s.id) + '&embed&live')}</div><p class="small muted">What this TV plays: the published version of its timeline.</p>`); });
     $$('[data-tvout]').forEach(b => b.onclick = () => { const s = S.screens.find(z => z.id === b.dataset.tvout); modal(`<h2>Sign out ${esc(s.name)}?</h2><p>The TV stops broadcasting and shows its sign-in screen. Someone has to sign it in again with a TV account.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="soGo">Sign out TV</button></div>`); $('#soGo').onclick = async () => { const r = await R.api('POST', '/tvs/' + encodeURIComponent(s.id) + '/signout'); closeModal(); if (!r.ok) return toast(r.data.error || 'Could not sign out the TV'); await R.refreshTvs(); toast('TV signed out'); }; });
   },
-  after() { this.update(); $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', location.origin + '/', 'Colleagues open this on their computer and sign in with the username and password a Super Admin gave them.'); }, tick() { this.update(); }
+  after() {
+    this.update(); this.loadShares();
+    const mk = $('#shMake'); if (mk) mk.onclick = async () => {
+      mk.disabled = true; const r = await R.api('POST', '/shares', { timeline: $('#shTl').value, name: $('#shName').value, concept: $('#shLook').value, lang: $('#shLang').value, days: +$('#shDays').value }); mk.disabled = false;
+      if (!r.ok) return toast(r.data.error || 'Could not create the link');
+      $('#shName').value = ''; await this.loadShares();
+      shareLink(`Broadcast link · ${r.data.share.name}`, `${location.origin}/player.html?share=${r.data.share.key}`, 'Open this address on the TV, computer or phone that should play the broadcast, or scan the QR code with a phone.', SHARE_NOTE);
+    };
+    $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', location.origin + '/', 'Colleagues open this on their computer and sign in with the username and password a Super Admin gave them.'); }, tick() { this.update(); }
 };
 V.screens = SERVER ? ServerScreens : LocalScreens;
 const baseURL = () => location.href.split(/[?#]/)[0].replace(/[^/]*$/, '');
@@ -699,7 +734,8 @@ function qrSVG(url) { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); 
 function shareScreen(sc) {
   shareLink(`${sc.name} TV`, `${baseURL()}player.html?screen=${encodeURIComponent(sc.id)}`, `Type this address into the kiosk browser's Start URL on the ${esc(sc.name)} TV (see the TV setup guide). Scan the QR code with a phone to check what this screen plays.`);
 }
-function shareLink(title, url, help) {
+const SHARE_NOTE = 'Anyone with this link can watch this timeline without signing in, until it expires or you turn it off under Screen Management.';
+function shareLink(title, url, help, note) {
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname), sandbox = /claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
   const warn = sandbox ? 'This address is your private Claude preview, so other people and TVs cannot open it. Host GBM LIVE first, then share from there.'
     : local ? 'This is a localhost address, which only works on this computer. On other devices, replace "localhost" with this PC\'s network address (run ipconfig to find it).' : '';
@@ -709,7 +745,7 @@ function shareLink(title, url, help) {
     <div class="grid" style="grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:center;margin-top:12px">
       <div style="background:#fff;border-radius:10px;padding:8px;width:200px">${qr || '<div class="small" style="color:#333;padding:20px">QR code needs internet access</div>'}</div>
       <div><label class="small muted">Address</label><div class="row"><input type="text" id="shUrl" readonly value="${esc(url)}"><button class="btn" id="shCopy">Copy</button></div>
-      <p class="small">${help}</p><p class="small muted">${SERVER ? 'The link alone shows nothing private: a TV must sign in with a GBM LIVE account before it plays anything.' : 'In this preview anyone with a player link can watch that screen. On the hosted site, TVs must sign in first.'}</p></div></div>`);
+      <p class="small">${help}</p><p class="small muted">${note ? esc(note) : SERVER ? 'The link alone shows nothing private: a TV must sign in with a GBM LIVE account before it plays anything.' : 'In this preview anyone with a player link can watch that screen. On the hosted site, TVs must sign in first.'}</p></div></div>`);
   $('#shCopy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { $('#shUrl').select(); toast('Press Ctrl+C to copy'); } };
 }
 function pairFlow() {
