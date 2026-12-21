@@ -13,11 +13,22 @@
  * - The server checks every change against the signed-in person's role, not only the browser.
  */
 import { DurableObject } from 'cloudflare:workers';
+import ABOUT_HTML from './about.html';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // About the app: security and hosting report, for Super Admins only (not a public file).
+    if (url.pathname === '/about' || url.pathname === '/about/') {
+      const hub = env.HUB.get(env.HUB.idFromName('gbm-live'));
+      const r = await hub.fetch(new Request(url.origin + '/api/about-page', { headers: request.headers }));
+      if (r.status !== 200) return Response.redirect(url.origin + '/', 302);
+      return r;
+    }
     if (url.pathname.startsWith('/api/')) {
+      // Changes must come from GBM LIVE's own pages: refuse writes sent from another website.
+      const origin = request.headers.get('origin');
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && origin && origin !== url.origin) return new Response(JSON.stringify({ error: 'Request from another website refused.' }), { status: 403, headers: { 'content-type': 'application/json' } });
       const hub = env.HUB.get(env.HUB.idFromName('gbm-live'));
       return hub.fetch(request);
     }
@@ -73,7 +84,8 @@ function tempPassword() {
   for (let i = 0; i < 12; i++) { s += A[r[i] % A.length]; if (i === 3 || i === 7) s += '-'; }
   return s;
 }
-const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+const SEC_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'strict-transport-security': 'max-age=31536000', 'x-frame-options': 'DENY' };
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SEC_HEADERS, ...headers } });
 const fail = (status, error) => json({ error }, status);
 const normUser = u => String(u || '').trim().toLowerCase();
 const validUsername = u => /^[a-z0-9._-]{3,40}$/.test(u);
@@ -169,6 +181,12 @@ export class Hub extends DurableObject {
       const upm = path.match(/^\/media\/upload\/(md_[a-f0-9]{16})(\/done)?$/);
       if (upm && m === 'PUT' && !upm[2]) return this.uploadPart(req, user, upm[1], +url.searchParams.get('part'));
       if (upm && m === 'POST' && upm[2]) return this.uploadDone(user, upm[1]);
+      if (path === '/about-page' && m === 'GET') {
+        if (!can('users.manage')) return fail(403, 'Super Admins only.');
+        return new Response(ABOUT_HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...SEC_HEADERS, 'x-frame-options': 'DENY', 'x-robots-tag': 'noindex, nofollow',
+          'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } });
+      }
+      if (path === '/about-stats' && m === 'GET') { if (!can('users.manage')) return fail(403, 'Super Admins only.'); return this.aboutStats(st); }
       if (path === '/sessions' && m === 'GET') { if (!can('users.manage')) return fail(403, 'Only Super Admins see who is signed in.'); return json({ sessions: await this.sessionList(tokenHash) }); }
       const ssm = path.match(/^\/sessions\/([a-f0-9]{16})$/);
       if (ssm && m === 'PATCH') { if (!can('users.manage')) return fail(403, 'Only Super Admins can rename devices.'); return this.sessionName(req, user, ssm[1]); }
@@ -222,7 +240,7 @@ export class Hub extends DurableObject {
     await this.ctx.storage.put('cred:' + user.username, { userId: user.id, salt, hash: await pbkdf2(password, salt) });
   }
 
-  async throttle(key) { const f = await this.ctx.storage.get('fail:' + key); return !(f && f.n >= 5 && f.until > Date.now()); }
+  async throttle(key, max) { const f = await this.ctx.storage.get('fail:' + key); return !(f && f.n >= (max || 5) && f.until > Date.now()); }
   async failed(key) {
     const f = (await this.ctx.storage.get('fail:' + key)) || { n: 0, until: 0 };
     if (f.until < Date.now()) f.n = 0;
@@ -234,10 +252,12 @@ export class Hub extends DurableObject {
     const username = normUser(b.username); const kind = b.kind === 'tv' ? 'tv' : 'dash';
     const generic = 'Username or password is not correct.';
     if (!username || !b.password) return fail(400, 'Enter your username and password.');
+    const ipKey = 'ip:' + String(req.headers.get('cf-connecting-ip') || 'local').slice(0, 45);
     if (!(await this.throttle(username))) return fail(429, 'Too many attempts. This account is locked for 15 minutes.');
+    if (!(await this.throttle(ipKey, 20))) return fail(429, 'Too many wrong sign-ins from this network. Wait 15 minutes.');
     const cred = await this.ctx.storage.get('cred:' + username);
-    if (!cred) { await pbkdf2(String(b.password), randHex(16)); await this.failed(username); return fail(401, generic); }
-    if (!safeEqual(await pbkdf2(String(b.password), cred.salt), cred.hash)) { await this.failed(username); return fail(401, generic); }
+    if (!cred) { await pbkdf2(String(b.password), randHex(16)); await this.failed(username); await this.failed(ipKey); return fail(401, generic); }
+    if (!safeEqual(await pbkdf2(String(b.password), cred.salt), cred.hash)) { await this.failed(username); await this.failed(ipKey); return fail(401, generic); }
     const users = await this.users(); const user = users.find(u => u.id === cred.userId);
     if (!user || user.active === false) return fail(403, 'This account is deactivated. Contact a Super Admin.');
     await this.ctx.storage.delete('fail:' + username);
@@ -597,6 +617,17 @@ export class Hub extends DurableObject {
       },
       publishedAt: tl ? tl.at : null
     });
+  }
+  async aboutStats(st) {
+    let bytes = 0, files = 0;
+    for (const [, v] of await this.ctx.storage.list({ prefix: 'mmeta:' })) { bytes += v.size || 0; files++; }
+    const users = await this.users(); const sess = await this.sessionList(''); const tvs = await this.tvList(); const shares = await this.shareList();
+    const names = roleNames(st.data.settings); const byRole = {}; users.forEach(u => { const n = names[u.role] || u.role; byRole[n] = (byRole[n] || 0) + 1; });
+    const p = (await this.ctx.storage.get('published')) || {};
+    return json({ mediaBytes: bytes, mediaFiles: files, users: users.length, roles: Object.entries(byRole).map(([k, n]) => `${n} ${k}`).join(' · '),
+      sessions: sess.length, online: sess.filter(x => x.online).length, tvs: tvs.length, tvsOnline: tvs.filter(t => t.online).length,
+      shares: shares.filter(x => !x.expired).length, watching: shares.reduce((n, x) => n + (x.watching || 0), 0),
+      announcements: (st.data.announcements || []).filter(a => a.id && a.id[0] !== '_' && !a.deleted).length, publishedAt: p.at || null });
   }
   /* ----- who is signed in, on which device ----- */
   async sessionList(myHash) {

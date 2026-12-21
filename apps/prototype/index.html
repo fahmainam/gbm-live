@@ -183,10 +183,10 @@ select[data-role]{min-width:170px}#scrRows select{min-width:140px}
 </div>
 <div class="modal" id="modal"><div class="card" id="modalBody"></div></div>
 <div class="toast" id="toast"></div>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="core.js"></script>
 <script src="auth.js"></script>
 <script src="music.js"></script>
-<script>GBM.boot('dash').then(() => { const s = document.createElement('script'); s.src = 'dashboard.js'; document.body.appendChild(s); });</script>
+<script src="boot.js"></script>
 </body>
 </html>

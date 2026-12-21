@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>About GBM LIVE · Security and hosting report</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+:root{--bg:#050c1a;--panel:#0b1730;--panel2:#0f1f3d;--line:#1d3157;--text:#E7EEF7;--muted:#8fa3c0;--green:#6DBD4F;--blue:#2B3B93;--teal:#237C76;--amber:#F2C14E;--red:#E5484D}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(1200px 700px at 10% -10%,rgba(43,59,147,.55),transparent 60%),radial-gradient(900px 600px at 100% 30%,rgba(35,124,118,.25),transparent 60%),var(--bg);color:var(--text);font:15px/1.55 Inter,system-ui,sans-serif;min-height:100vh}
+a{color:var(--green)}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 22px 80px}
+header.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.06em}
+.brand img{height:30px}
+.brand span{font-size:13px;color:var(--muted);letter-spacing:.2em}
+nav.jump{display:flex;gap:6px;flex-wrap:wrap}
+nav.jump a{color:var(--text);text-decoration:none;font-size:13px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:rgba(11,23,48,.6)}
+nav.jump a:hover{border-color:var(--green)}
+.hero{margin:34px 0 26px;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px;align-items:stretch}
+@media (max-width:860px){.hero{grid-template-columns:1fr}}
+.hero h1{font-size:40px;line-height:1.1;margin:0 0 12px;letter-spacing:-.02em}
+.hero h1 em{font-style:normal;color:var(--green)}
+.lead{color:var(--muted);font-size:17px;max-width:620px;margin:0}
+.verdict{background:linear-gradient(160deg,rgba(109,189,79,.16),rgba(11,23,48,.9));border:1px solid rgba(109,189,79,.45);border-radius:18px;padding:20px 22px;position:relative;overflow:hidden}
+.verdict .k{font-size:12px;letter-spacing:.16em;color:var(--green);font-weight:700}
+.verdict h2{margin:6px 0 8px;font-size:22px}
+.verdict p{margin:0;color:#c9d6ea;font-size:14px}
+.ring{display:flex;gap:14px;margin-top:14px;flex-wrap:wrap}
+.ring div{flex:1;min-width:90px;background:rgba(5,12,26,.55);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.ring b{display:block;font-size:26px;line-height:1.1}
+.ring small{color:var(--muted);font-size:12px}
+section{margin-top:44px}
+section > h2{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
+section > p.sub{color:var(--muted);margin:0 0 18px;max-width:820px}
+.card{background:rgba(11,23,48,.82);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.tile small{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.tile b{display:block;font-size:28px;margin-top:4px}
+.tile span{font-size:12px;color:var(--muted)}
+.bar{height:10px;border-radius:99px;background:#13284d;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--green),var(--teal));width:0;transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.bar i.warn{background:linear-gradient(90deg,var(--amber),var(--red))}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.filters button{font:600 13px Inter,sans-serif;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer}
+.filters button.on{background:var(--green);color:#06142B;border-color:var(--green)}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px}
+.item{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;transition:border-color .2s,transform .2s}
+.item:hover{border-color:#3b5b92;transform:translateY(-1px)}
+.item .h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.item b{font-size:14.5px}
+.item p{margin:8px 0 0;color:#c2d0e6;font-size:13.5px;display:none}
+.item.open p{display:block}
+.pill{flex:none;font-size:11px;font-weight:700;letter-spacing:.04em;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.pill.ok{background:rgba(109,189,79,.16);color:var(--green);border:1px solid rgba(109,189,79,.45)}
+.pill.new{background:rgba(43,59,147,.35);color:#a9b8ff;border:1px solid #3d4fb5}
+.pill.todo{background:rgba(242,193,78,.14);color:var(--amber);border:1px solid rgba(242,193,78,.45)}
+.calc{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:18px}
+@media (max-width:900px){.calc{grid-template-columns:1fr}}
+.calc label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+.calc label:first-child{margin-top:0}
+.calc input[type=range]{width:100%;accent-color:var(--green)}
+.calc select{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit}
+.calc .val{float:right;color:var(--text);font-weight:700}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13.5px}
+.chk input{accent-color:var(--green);width:16px;height:16px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.opt{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;position:relative}
+.opt.rec{border-color:var(--green);box-shadow:0 0 0 1px rgba(109,189,79,.35),0 10px 40px -20px rgba(109,189,79,.6)}
+.opt .tag{position:absolute;top:-10px;right:12px;background:var(--green);color:#06142B;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px}
+.opt h3{margin:0;font-size:15px}
+.opt .price{font-size:30px;font-weight:800;margin:8px 0 0;letter-spacing:-.02em}
+.opt .price small{font-size:13px;color:var(--muted);font-weight:500}
+.opt .qar{color:var(--green);font-weight:700;font-size:14px}
+.opt ul{margin:10px 0 0;padding-left:18px;color:#c2d0e6;font-size:13px}
+.opt li{margin:3px 0}
+.opt .warn{color:var(--amber)}
+.chart{margin-top:16px}
+.chart .row{display:grid;grid-template-columns:170px 1fr 120px;gap:10px;align-items:center;margin:8px 0;font-size:13.5px}
+.chart .track{height:16px;background:#10234a;border-radius:6px;overflow:hidden}
+.chart .track i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--green));border-radius:6px;transition:width .6s ease;width:0}
+.chart .row span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;counter-reset:s}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;position:relative}
+.step:before{counter-increment:s;content:counter(s);position:absolute;top:14px;right:14px;width:26px;height:26px;border-radius:50%;background:var(--blue);display:grid;place-items:center;font-weight:800;font-size:13px}
+.step small{color:var(--green);font-weight:700;font-size:12px;letter-spacing:.06em}
+.step h3{margin:4px 30px 6px 0;font-size:15px}
+.step p{margin:0;color:#c2d0e6;font-size:13px}
+.note{font-size:12.5px;color:var(--muted);margin-top:10px}
+.src li{margin:4px 0;font-size:13px;color:#c2d0e6}
+.fade{opacity:0;transform:translateY(14px);transition:opacity .7s ease,transform .7s ease}
+.fade.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.fade{opacity:1;transform:none;transition:none}.bar i,.chart .track i{transition:none}}
+footer{margin-top:50px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><img src="/logo.svg" alt="GBM">LIVE <span>ABOUT THE APP</span></div>
+    <nav class="jump" aria-label="Sections"><a href="#now">Live status</a><a href="#security">Security</a><a href="#cost">Cost calculator</a><a href="#compare">Today vs official</a><a href="#plan">Move plan</a><a href="#sources">Sources</a></nav>
+  </header>
+
+  <div class="hero">
+    <div class="fade">
+      <h1>GBM LIVE<br><em>security status</em> and hosting plan</h1>
+      <p class="lead">Where the corporate newsroom stands today on protection against cyber attacks, what it costs to run now, and what it would cost each year on an official GBM domain with proper media storage.</p>
+      <p class="note">Report prepared 21 December 2026 (Asia/Qatar). Prices are list prices checked on that date. 1 USD = 3.64 QAR (fixed rate). This page is visible to Super Admins only.</p>
+    </div>
+    <div class="verdict fade">
+      <div class="k">OVERALL VERDICT</div>
+      <h2>Well protected for an internal pilot</h2>
+      <p>The basics a corporate app needs are in place and were checked in the code. Five items should be closed before a company-wide rollout, mainly a GBM domain, company sign-in with two-factor, backups and an independent security test.</p>
+      <div class="ring"><div><b id="cOk">0</b><small>controls in place</small></div><div><b id="cNew">0</b><small>fixed today</small></div><div><b id="cTodo">0</b><small>recommended next</small></div></div>
+    </div>
+  </div>
+
+  <section id="now" class="fade">
+    <h2>Live status</h2>
+    <p class="sub">Read from the running system when this page opened.</p>
+    <div class="tiles" id="tiles"><div class="tile"><small>Loading</small><b>…</b></div></div>
+  </section>
+
+  <section id="security" class="fade">
+    <h2>Security status</h2>
+    <p class="sub">Every item below was checked in the app's code. Click an item for the details. This is a code review, not an independent penetration test.</p>
+    <div class="filters" role="group" aria-label="Filter"><button class="on" data-f="all">All</button><button data-f="ok">In place</button><button data-f="new">Fixed today</button><button data-f="todo">Recommended next</button></div>
+    <div class="ctl" id="ctl"></div>
+  </section>
+
+  <section id="cost" class="fade">
+    <h2>Cost calculator</h2>
+    <p class="sub">Move the sliders to match how GBM will use the app. Every option updates at once. Yearly totals.</p>
+    <div class="calc">
+      <div class="card">
+        <label for="gb">Media stored (videos, images, music) <span class="val" id="gbV"></span></label><input type="range" id="gb" min="1" max="500" step="1" value="40">
+        <label for="tv">Screens and browsers playing <span class="val" id="tvV"></span></label><input type="range" id="tv" min="1" max="200" step="1" value="20">
+        <label for="staff">Dashboard users (admins and editors) <span class="val" id="stV"></span></label><input type="range" id="staff" min="1" max="150" step="1" value="10">
+        <label for="dom">Official domain</label>
+        <select id="dom"><option value="com">gbmlive.com style (.com) · USD 11.17 per year</option><option value="qa" selected>gbm.qa style (.qa) · QAR 59 per year</option><option value="comqa">gbm.com.qa style (.com.qa) · QAR 59 per year</option></select>
+        <div class="chk"><input type="checkbox" id="pro"><label for="pro" style="margin:0;color:var(--text)">Add Cloudflare Pro plan (better bot protection)</label></div>
+        <p class="note">Storage today: the free plan holds 5 GB in total, media included.</p>
+        <p class="note">Estimate: about 400 requests a day per screen and 600 per dashboard user. Real use may differ; Cloudflare's dashboard shows the actual numbers.</p>
+      </div>
+      <div>
+        <div class="opts" id="opts"></div>
+        <div class="card chart"><b style="font-size:14px">Cost per year, side by side</b><div id="chart"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare" class="fade">
+    <h2>Today vs official deployment</h2>
+    <p class="sub">What changes when GBM LIVE moves from today's free setup to the recommended official setup.</p>
+    <div class="card scroll"><table>
+      <thead><tr><th>Area</th><th>Today (free)</th><th>Official (recommended)</th></tr></thead>
+      <tbody>
+        <tr><td>Web address</td><td>gbm-live.fahamullahk.workers.dev, a personal-looking Cloudflare address</td><td>A GBM address such as live.gbm.qa, which staff can trust and recognise</td></tr>
+        <tr><td>Hosting</td><td>Cloudflare Workers Free: 100,000 requests a day, 10 ms of processing per request</td><td>Workers Paid, USD 5 a month: 10 million requests and 30 million CPU-ms a month included, no daily cut-off</td></tr>
+        <tr><td>Media storage</td><td>Inside the app's database: 5 GB in total for everything, so one large video uses a big share</td><td>Cloudflare R2 storage for media: 10 GB free, then USD 0.0185 per GB a month, with no download fees</td></tr>
+        <tr><td>Biggest upload</td><td>300 MB per file (app limit)</td><td>Same limit, or higher if GBM needs it, since R2 holds files of any practical size</td></tr>
+        <tr><td>Sign-in</td><td>GBM LIVE usernames and passwords, account lock after 5 wrong tries</td><td>Same, plus Cloudflare Access in front of the dashboard with company sign-in and two-factor (free up to 50 users)</td></tr>
+        <tr><td>Backups</td><td>No scheduled backup or export yet</td><td>Nightly export of content and settings to R2, kept for 30 days</td></tr>
+        <tr><td>Data location</td><td>Cloudflare chooses the data centre for the app's database</td><td>Same on Cloudflare. If GBM policy needs data kept in Qatar, Azure Qatar Central is the option (quote needed)</td></tr>
+        <tr><td>Yearly cost</td><td id="cmpNow">USD 0</td><td id="cmpRec">…</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="plan" class="fade">
+    <h2>Move plan</h2>
+    <p class="sub">A realistic order of work. Each paid step starts only after GBM approves it. Times are working-day estimates for one developer.</p>
+    <div class="plan">
+      <div class="step"><small>WEEK 1 · DAY 1</small><h3>Approve budget and domain</h3><p>GBM IT picks the address (for example live.gbm.qa or a sub-address of an existing GBM domain) and approves the yearly cost from the calculator above.</p></div>
+      <div class="step"><small>WEEK 1 · DAY 1–2</small><h3>Switch on Workers Paid</h3><p>Upgrade the Cloudflare account to USD 5 a month. No code change, no downtime. Removes the 100,000-requests-a-day cut-off.</p></div>
+      <div class="step"><small>WEEK 1 · DAY 2</small><h3>Connect the GBM domain</h3><p>Add the domain to Cloudflare and attach it to the app. HTTPS certificates are issued automatically. TVs and broadcast links get the new address.</p></div>
+      <div class="step"><small>WEEK 2 · 2–3 DAYS</small><h3>Move media to R2</h3><p>Create a private R2 bucket, copy existing files across, and point uploads there. Media stays behind sign-in exactly as today.</p></div>
+      <div class="step"><small>WEEK 2 · 1 DAY</small><h3>Company sign-in with two-factor</h3><p>Put the dashboard behind Cloudflare Access with Microsoft Entra ID (GBM's Microsoft accounts). TV players and broadcast links keep working.</p></div>
+      <div class="step"><small>WEEK 3 · 1–2 DAYS</small><h3>Backups and monitoring</h3><p>Nightly export to R2, a restore test, and an alert e-mail if the app or a TV goes offline.</p></div>
+      <div class="step"><small>WEEK 3–4</small><h3>Independent security test</h3><p>An outside tester checks the live app before the company-wide launch. Priced separately by the vendor GBM chooses.</p></div>
+      <div class="step"><small>WEEK 4</small><h3>Go live company-wide</h3><p>Re-point TVs to the new address, retire the workers.dev address, and hand over the admin guide.</p></div>
+    </div>
+  </section>
+
+  <section id="sources" class="fade">
+    <h2>Sources</h2>
+    <p class="sub">Prices as published on 21 December 2026. They exclude any local bank or card fees.</p>
+    <ul class="src">
+      <li>Cloudflare Workers pricing (Free and Paid plans, Durable Objects storage): <a href="https://developers.cloudflare.com/workers/platform/pricing/" target="_blank" rel="noopener">developers.cloudflare.com/workers/platform/pricing</a></li>
+      <li>Durable Objects pricing: <a href="https://developers.cloudflare.com/durable-objects/platform/pricing" target="_blank" rel="noopener">developers.cloudflare.com/durable-objects/platform/pricing</a></li>
+      <li>Cloudflare R2 pricing (USD 0.0185 per GB-month, 10 GB free, no egress fees): <a href="https://developers.cloudflare.com/r2/pricing" target="_blank" rel="noopener">developers.cloudflare.com/r2/pricing</a></li>
+      <li>Cloudflare plans (Pro USD 20 a month billed yearly): <a href="https://www.cloudflare.com/plans/network-cdn.md" target="_blank" rel="noopener">cloudflare.com/plans</a></li>
+      <li>Cloudflare Zero Trust / Access (free up to 50 users, then USD 7 per user a month): <a href="https://www.cloudflare.com/plans/sase-zero-trust.md" target="_blank" rel="noopener">cloudflare.com/plans/sase-zero-trust</a></li>
+      <li>.com price at Cloudflare Registrar (USD 11.17 a year): <a href="https://www.whtop.com/plans/cloudflare.com/135912" target="_blank" rel="noopener">whtop.com listing</a></li>
+      <li>.qa and .com.qa price (QAR 59 a year; .qa needs a Qatar CR or residency, confirm with the registrar): <a href="https://qhost.qa/qa-domain-name-registration/" target="_blank" rel="noopener">qhost.qa</a></li>
+      <li>Azure App Service pricing could not be read for Qatar Central on this date. Use the Azure pricing calculator for a quote: <a href="https://azure.microsoft.com/pricing/details/app-service/linux/" target="_blank" rel="noopener">azure.microsoft.com</a></li>
+    </ul>
+  </section>
+
+  <footer>GBM LIVE · internal report for GBM Qatar Super Admins. Figures marked as estimates are assumptions, not quotes. No GBM statistics are invented on this page; the live numbers come from the running system.</footer>
+</div>
+<script>
+(function () {
+  'use strict';
+  var QAR = 3.64;
+  var $ = function (s) { return document.querySelector(s); };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function usd(n) { if (!n) return 'USD 0'; return 'USD ' + (n < 100 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')); }
+  function qar(n) { return 'QAR ' + Math.round(n * QAR).toLocaleString('en-US'); }
+  function gb(bytes) { return bytes / 1073741824; }
+
+  /* ---------- security controls ---------- */
+  var C = [
+    ['ok', 'HTTPS on every page', 'All traffic is encrypted by Cloudflare. Browsers are also told to always use HTTPS (HSTS, one year).'],
+    ['ok', 'Passwords stored safely', 'Passwords are never stored. Only a salted PBKDF2-SHA256 hash with 100,000 rounds is kept, so a stolen database does not reveal them.'],
+    ['ok', 'Secure sign-in sessions', 'Each sign-in gets a random 256-bit token, stored only as a hash, in an HttpOnly, Secure, SameSite cookie that page scripts cannot read. Dashboard sign-ins last 12 hours, TV players 180 days.'],
+    ['ok', 'Lock after wrong passwords', 'Five wrong passwords lock the account for 15 minutes. The same error is shown for a wrong username or password, so attackers cannot learn which accounts exist.'],
+    ['ok', 'Roles checked on the server', 'Every change is checked against the person\u2019s role on the server, not only in the browser. HR Admins, for example, cannot publish or change other categories even with a modified browser.'],
+    ['ok', 'One-time passwords', 'New accounts get a one-time password that must be changed at first sign-in, on any device.'],
+    ['ok', 'No passwords in the code', 'The first Super Admin is created with a secret setup code kept in Cloudflare, not in the code or the repository.'],
+    ['ok', 'Private media', 'Uploaded videos, images and music open only for signed-in users, or for a broadcast link and only the files that link plays.'],
+    ['ok', 'Safe broadcast links', 'Each link uses a 192-bit secret, expires (1 day to 1 year), can be turned off at any time, and is recorded in the activity log.'],
+    ['ok', 'Approval before publishing', 'Drafts, items awaiting approval and unverified government information never play on screens until approved.'],
+    ['ok', 'Activity log', 'Sign-ins, publishes, deletions, role changes and link changes are logged with who did them and when.'],
+    ['ok', 'Upload checks', 'Only listed image, video and audio types are accepted, up to 300 MB. SVG images are served in a locked-down mode so they cannot run scripts.'],
+    ['ok', 'DDoS and network protection', 'Cloudflare\u2019s network absorbs flooding attacks automatically on every plan, including today\u2019s free plan.'],
+    ['ok', 'See and end any sign-in', 'Super Admins see every signed-in device in Screen Management and can sign any of them out.'],
+    ['new', 'Browser security headers', 'Added today: a Content Security Policy that only runs GBM LIVE\u2019s own scripts, protection against the dashboard being framed by another site (clickjacking), no content-type guessing and a strict referrer policy.'],
+    ['new', 'No third-party scripts', 'Added today: the QR-code library is now served from GBM LIVE itself instead of an outside CDN, so no outside server can inject code.'],
+    ['new', 'Cross-site requests blocked', 'Added today: the server refuses any change sent from another website, on top of the SameSite cookie protection.'],
+    ['new', 'Sign-in limit per network', 'Added today: 20 wrong sign-ins from one network within 15 minutes are blocked, which stops guessing across many usernames.'],
+    ['todo', 'Use a GBM domain', 'The app runs on a workers.dev address that looks personal. A GBM address is easier for staff to trust and harder to imitate in phishing.'],
+    ['todo', 'Company sign-in with two-factor', 'There is no two-factor sign-in yet. Cloudflare Access with Microsoft Entra ID adds it for the dashboard, free for up to 50 users.'],
+    ['todo', 'Scheduled backups', 'There is no scheduled backup or export of content, settings and media yet. Recommended: nightly export kept for 30 days, plus a restore test.'],
+    ['todo', 'More storage room', 'The free plan holds 5 GB in total. Large videos fill it quickly, and when it is full new uploads fail.'],
+    ['todo', 'Independent security test', 'This review was done on the code. An outside penetration test should check the live app before the company-wide launch. Uploaded files are also not virus-scanned yet.']
+  ];
+  var counts = { ok: 0, new: 0, todo: 0 }; C.forEach(function (c) { counts[c[0]]++; });
+  var LBL = { ok: 'IN PLACE', new: 'FIXED TODAY', todo: 'RECOMMENDED' };
+  function drawCtl(f) {
+    var box = $('#ctl'); box.textContent = '';
+    C.filter(function (c) { return f === 'all' || c[0] === f; }).forEach(function (c) {
+      var it = el('div', 'item'); it.tabIndex = 0; it.setAttribute('role', 'button');
+      var h = el('div', 'h'); h.appendChild(el('b', null, c[1])); h.appendChild(el('span', 'pill ' + c[0], LBL[c[0]])); it.appendChild(h); it.appendChild(el('p', null, c[2]));
+      var tog = function () { it.classList.toggle('open'); it.setAttribute('aria-expanded', it.classList.contains('open')); };
+      it.addEventListener('click', tog); it.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } });
+      box.appendChild(it);
+    });
+  }
+  document.querySelectorAll('.filters button').forEach(function (b) { b.addEventListener('click', function () { document.querySelectorAll('.filters button').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); drawCtl(b.dataset.f); }); });
+  drawCtl('all');
+  function countUp(node, to) { var t0 = performance.now(); (function f(t) { var k = Math.min(1, (t - t0) / 900); node.textContent = Math.round(to * k); if (k < 1) requestAnimationFrame(f); })(t0); }
+  countUp($('#cOk'), counts.ok); countUp($('#cNew'), counts.new); countUp($('#cTodo'), counts.todo);
+
+  /* ---------- cost calculator ---------- */
+  // Assumption (estimate): each screen makes about 400 requests a day (feed checks, media, heartbeats);
+  // each dashboard user about 600 on a working day.
+  function reqPerDay(tv, staff) { return tv * 400 + staff * 600; }
+  function calc() {
+    var g = +$('#gb').value, tv = +$('#tv').value, st = +$('#staff').value, dom = $('#dom').value, pro = $('#pro').checked;
+    $('#gbV').textContent = g + ' GB'; $('#tvV').textContent = tv; $('#stV').textContent = st;
+    var domainUSD = dom === 'com' ? 11.17 : 59 / QAR;
+    var rpd = reqPerDay(tv, st), rpm = rpd * 30;
+    var reqOver = Math.max(0, rpm - 10e6) / 1e6 * 0.30 * 12;
+    var paid = 60 + reqOver;
+    var doStore = Math.max(0, g - 5) * 0.20 * 12;
+    var r2 = Math.max(0, g - 10) * 0.0185 * 12;
+    var access = st > 50 ? st * 7 * 12 : 0;
+    var proUSD = pro ? 240 : 0;
+    var opts = [
+      { k: 'Today · free', y: 0, ok: g <= 5 && rpd <= 100000, items: [
+        'Workers Free, workers.dev address',
+        g <= 5 ? 'Media fits in the 5 GB free storage' : 'Media does NOT fit: free storage is 5 GB in total',
+        rpd <= 100000 ? 'About ' + rpd.toLocaleString('en-US') + ' requests a day, under the 100,000 limit' : 'About ' + rpd.toLocaleString('en-US') + ' requests a day, OVER the 100,000 daily limit',
+        'No two-factor sign-in, no backups'] },
+      { k: 'Paid plan, same address', y: paid + doStore, items: ['Workers Paid: USD 60 a year' + (reqOver ? ' + ' + usd(reqOver) + ' extra requests' : ''), 'Media stays in the database: ' + (doStore ? usd(doStore) + ' a year above 5 GB' : 'within the 5 GB included'), 'Still the workers.dev address'] },
+      { k: 'Official · recommended', rec: true, y: paid + domainUSD + r2 + access + proUSD, items: [
+        'Workers Paid: USD 60 a year' + (reqOver ? ' + ' + usd(reqOver) + ' extra requests' : ''),
+        'Domain: ' + (dom === 'com' ? 'USD 11.17' : 'QAR 59') + ' a year',
+        'R2 media storage: ' + (r2 ? usd(r2) + ' a year' : 'free (under 10 GB)'),
+        'Company sign-in with two-factor: ' + (access ? usd(access) + ' a year (' + st + ' users)' : 'free (up to 50 users)'),
+        pro ? 'Cloudflare Pro: USD 240 a year' : 'Cloudflare Free plan on the domain'] },
+      { k: 'Azure Qatar Central', quote: true, items: ['Keeps data inside Qatar', 'Needs a rebuild of the server part for Azure services', 'Price: get a quote from the Azure calculator or GBM\u2019s Microsoft partner'] }
+    ];
+    var box = $('#opts'); box.textContent = '';
+    opts.forEach(function (o) {
+      var c = el('div', 'opt' + (o.rec ? ' rec' : '')); if (o.rec) c.appendChild(el('span', 'tag', 'RECOMMENDED'));
+      c.appendChild(el('h3', null, o.k));
+      var p = el('div', 'price'); if (o.quote) { p.textContent = 'Quote'; } else { p.textContent = usd(o.y); p.appendChild(el('small', null, ' / year')); } c.appendChild(p);
+      c.appendChild(el('div', 'qar', o.quote ? 'Not priced here' : qar(o.y) + ' a year · ' + qar(o.y / 12) + ' a month'));
+      var ul = el('ul'); o.items.forEach(function (t) { var li = el('li', /NOT|OVER/.test(t) ? 'warn' : null, t); ul.appendChild(li); }); c.appendChild(ul);
+      box.appendChild(c);
+    });
+    var max = Math.max.apply(null, opts.filter(function (o) { return !o.quote; }).map(function (o) { return o.y; }).concat([1]));
+    var ch = $('#chart'); ch.textContent = '';
+    opts.filter(function (o) { return !o.quote; }).forEach(function (o) {
+      var r = el('div', 'row'); r.appendChild(el('span', null, o.k)); var tr = el('div', 'track'); var i = el('i'); tr.appendChild(i); r.appendChild(tr); r.appendChild(el('span', null, qar(o.y)));
+      ch.appendChild(r); requestAnimationFrame(function () { i.style.width = Math.max(1, o.y / max * 100) + '%'; });
+    });
+    $('#cmpRec').textContent = usd(opts[2].y) + ' (' + qar(opts[2].y) + ') a year for ' + g + ' GB of media';
+  }
+  ['#gb', '#tv', '#staff', '#dom', '#pro'].forEach(function (s) { $(s).addEventListener('input', calc); $(s).addEventListener('change', calc); });
+
+  /* ---------- live status ---------- */
+  function tile(label, value, note, pct) {
+    var t = el('div', 'tile'); t.appendChild(el('small', null, label)); t.appendChild(el('b', null, value)); if (note) t.appendChild(el('span', null, note));
+    if (pct != null) { var b = el('div', 'bar'); var i = el('i', pct > 80 ? 'warn' : null); b.appendChild(i); t.appendChild(b); setTimeout(function () { i.style.width = Math.min(100, pct) + '%'; }, 200); }
+    return t;
+  }
+  fetch('/api/about-stats', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); }).then(function (x) {
+    var box = $('#tiles'); box.textContent = '';
+    if (!x.ok) { box.appendChild(tile('Live status', '—', x.d.error || 'Could not read the live numbers.')); return; }
+    var d = x.d, used = gb(d.mediaBytes);
+    box.appendChild(tile('Media storage used', used.toFixed(2) + ' GB', 'of 5 GB on the free plan · ' + d.mediaFiles + ' files', used / 5 * 100));
+    box.appendChild(tile('Accounts', String(d.users), d.roles));
+    box.appendChild(tile('Signed in now', String(d.sessions), d.online + ' online right now'));
+    box.appendChild(tile('TV players', String(d.tvs), d.tvsOnline + ' online'));
+    box.appendChild(tile('Broadcast links', String(d.shares), d.watching + ' screens watching now'));
+    box.appendChild(tile('Announcements', String(d.announcements), 'last published ' + (d.publishedAt ? new Date(d.publishedAt).toLocaleString('en-GB', { timeZone: 'Asia/Qatar', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never')));
+    var g = Math.max(1, Math.ceil(used * 1.5)); $('#gb').value = Math.min(500, Math.max(+$('#gb').value, g)); calc();
+  }).catch(function () { $('#tiles').textContent = 'Could not read the live numbers.'; });
+  calc();
+
+  /* ---------- reveal on scroll ---------- */
+  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { threshold: .08 }) : null;
+  document.querySelectorAll('.fade').forEach(function (n) { if (io) io.observe(n); else n.classList.add('in'); });
+})();
+</script>
+</body>
+</html>

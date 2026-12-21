@@ -1097,7 +1097,7 @@ async function signOut() {
 function hideLogin() { const el = $('#login'); if (el) el.style.display = 'none'; document.body.classList.remove('locked'); }
 function renderMe() {
   const u = me(); if (!u) return;
-  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span></button><button class="btn sm ghost meout" id="meQuick" title="Sign out of ${esc(u.name)}">Sign out</button>`;
+  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span></button>${SERVER && can('users.manage') ? '<a class="btn sm ghost" href="/about" target="_blank" rel="noopener" title="Security status and hosting cost report">About the app</a>' : ''}<button class="btn sm ghost meout" id="meQuick" title="Sign out of ${esc(u.name)}">Sign out</button>`;
   $('#meQuick').onclick = signOut;
   $('#meBtn').onclick = () => {
     modal(`<h2>${esc(u.name)}</h2><p class="muted">${esc(u.username ? 'Username: ' + u.username : '')}</p><p><span class="chip ok">${esc(roleName(u.role))}</span></p><p>${esc((A.ROLES[u.role] || {}).desc || '')}</p>${permList(u.role)}
@@ -1131,7 +1131,7 @@ const PERM_LABEL = {
   'users.manage': 'Create accounts, reset passwords, assign timelines and set permissions'
 };
 const permList = role => { const ps = A.permsFor(role, S.settings); return `<ul class="perms">${A.ALL_PERMS.map(p => `<li class="${ps.includes(p) ? 'y' : 'n'}">${ps.includes(p) ? '✓' : '✕'} ${PERM_LABEL[p]}</li>`).join('')}</ul>`; };
-function noAccess(v) { return `<div class="card"><div class="empty"><h2>Your role can't open ${esc(TITLES[v] || 'this page')}</h2><p class="muted">You are signed in as ${esc(roleName(me().role))}. Ask a Super Admin if you need more access.</p><button class="btn" data-go="dashboard" onclick="this.blur()">Back to dashboard</button></div></div>`; }
+function noAccess(v) { return `<div class="card"><div class="empty"><h2>Your role can't open ${esc(TITLES[v] || 'this page')}</h2><p class="muted">You are signed in as ${esc(roleName(me().role))}. Ask a Super Admin if you need more access.</p><button class="btn" data-go="dashboard">Back to dashboard</button></div></div>`; }
 $('#view').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b && b.closest('#view')) go(b.dataset.go); });
 // Disable actions the signed-in role may not take. The server enforces the same rules.
 const ACTION_PERM = { approve: 'content.approve', reject: 'content.approve', verify: 'content.approve', edit: 'item', dup: 'item', submit: 'item', hide: 'item', del: 'content.delete', restore: 'content.delete' };
