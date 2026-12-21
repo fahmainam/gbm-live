@@ -268,6 +268,8 @@
     if (!blob) return null; return (urlCache[id] = URL.createObjectURL(blob));
   }
 
+  // A random id for this browser, so a broadcast link can count how many screens play it. Not linked to a person.
+  function viewerId() { let v = localStorage.getItem('gbmlive.viewer'); if (!v) { v = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 16); localStorage.setItem('gbmlive.viewer', v); } return v; }
   /* ---------- server mode ---------- */
   const remote = {
     on: false, kind: 'dash', user: null, perms: [], roles: {}, version: 0, cache: null, published: null, tv: null, tvs: [], listeners: [], ws: null, timer: 0, notes: [], pushing: false, again: false, setup: null,
@@ -278,7 +280,7 @@
     emit(m) { remote.listeners.forEach(f => { try { f(m); } catch (e) { console.error(e); } }); },
     async pull(feedFor) {
       if (remote.kind === 'share') {
-        const r = await remote.api('GET', '/share/feed?k=' + encodeURIComponent(remote.shareKey)); if (!r.ok) return r;
+        const r = await remote.api('GET', '/share/feed?k=' + encodeURIComponent(remote.shareKey) + '&v=' + viewerId()); if (!r.ok) return r;
         remote.cache = r.data.state; remote.tv = r.data.tv; remote.publishedAt = r.data.publishedAt; return r;
       }
       if (remote.kind === 'tv' || feedFor) {

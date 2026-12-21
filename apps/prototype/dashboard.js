@@ -668,6 +668,15 @@ const ServerScreens = {
   html() {
     return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Signed-in TVs</h2><div class="row" style="gap:6px"><button class="btn ghost" id="shareDash">Dashboard link</button><button class="btn" data-tvlink>TV sign-in link &amp; QR</button></div></div>
     <p class="small muted">A TV appears here once someone signs it in at <code>${esc(location.origin)}/player</code> with a TV account. It plays the published version of its timeline. On the TV, press M on the keyboard or remote to switch timeline or sign out.</p><div id="scrRows"></div></div>
+    ${can('users.manage') ? `<div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Who is signed in</h2><button class="btn sm ghost" id="ssRef">Refresh</button></div>
+    <p class="small muted" style="margin-top:0">Every sign-in, on the dashboard and on TV players, with the device it is on. Broadcast links need no sign-in, so they are counted under Broadcast links below.</p>
+    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+      <label class="small muted">Person<select id="ssWho" style="width:auto;min-width:180px"><option value="">Everyone</option></select></label>
+      <label class="small muted">Signed in to<select id="ssKind" style="width:auto"><option value="">Dashboard and TV player</option><option value="dash">Dashboard</option><option value="tv">TV player</option></select></label>
+      <label class="small muted">Device<select id="ssDev" style="width:auto"><option value="">All devices</option><option value="tv">TVs</option><option value="computer">Computers</option><option value="phone">Phones</option><option value="tablet">Tablets</option><option value="other">Other</option></select></label>
+      <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ssOn"> Online now only</label>
+      <span class="small muted" id="ssSum" style="flex:1;text-align:right"></span></div>
+    <div id="ssRows"><div class="small muted">Loading…</div></div></div>` : ''}
     ${can('screens.manage') ? `<div class="card" style="margin-top:14px"><h2 style="margin:0 0 6px">Broadcast links <span class="small muted">· no sign-in</span></h2>
     <p class="small muted" style="margin-top:0">A broadcast link plays the published version of one timeline on any TV, computer or phone browser, without a GBM LIVE account. <b style="color:#F2C14E">Anyone who has the link can watch</b>, so share it only with the people and screens that should see that timeline. Each link expires, and you can turn it off here at any time.</p>
     <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));align-items:end">
@@ -686,8 +695,10 @@ const ServerScreens = {
     const list = r.data.shares.sort((a, b) => b.created.localeCompare(a.created)); ui.shares = list;
     if (!list.length) { el.innerHTML = '<div class="empty">No broadcast links yet.</div>'; return; }
     const tlName = id => (S.playlists.find(p => p.id === id) || { name: id }).name;
-    el.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>Link</th><th>Timeline</th><th>Expires</th><th>Last opened</th><th></th></tr></thead><tbody>${list.map(x => `<tr>
+    const total = list.reduce((n, x) => n + (x.watching || 0), 0);
+    el.innerHTML = `<p class="small" style="margin:0 0 8px">${total ? `<b>${total}</b> screen${total === 1 ? '' : 's'} playing broadcast links right now.` : 'No screen is playing a broadcast link right now.'}</p><div class="scroll"><table class="stack"><thead><tr><th>Link</th><th>Timeline</th><th>Playing now</th><th>Expires</th><th>Last opened</th><th></th></tr></thead><tbody>${list.map(x => `<tr>
       <td><b>${esc(x.name)}</b><div class="small muted">${esc(x.concept)} · ${esc(x.lang)} · made by ${esc(x.by)}</div></td><td>${esc(tlName(x.timeline))}</td>
+      <td>${x.watching ? `<span class="chip ok"><span class="dot on"></span>${x.watching} screen${x.watching === 1 ? '' : 's'}</span><div class="small muted">${esc(Object.entries((x.viewers || []).reduce((o, v) => (o[v.device.label] = (o[v.device.label] || 0) + 1, o), {})).map(([k, n]) => n > 1 ? `${n} × ${k}` : k).join(', '))}</div>` : '<span class="small muted">None</span>'}</td>
       <td>${x.expired ? '<span class="chip bad">Expired</span>' : fmtDT(x.expires)}</td><td class="small">${x.lastSeen ? fmtDT(new Date(x.lastSeen).toISOString()) : 'Not opened yet'}</td>
       <td><div class="row" style="gap:4px;justify-content:flex-end">${x.expired ? '' : `<button class="btn sm" data-shcopy="${esc(x.id)}">Copy link</button><button class="btn sm ghost" data-shqr="${esc(x.id)}">QR</button>`}<button class="btn sm ghost" data-shoff="${esc(x.id)}" style="color:var(--red)">${x.expired ? 'Remove' : 'Turn off'}</button></div></td></tr>`).join('')}</tbody></table></div>`;
     const urlOf = x => `${location.origin}/player.html?share=${x.key}`;
@@ -718,15 +729,43 @@ const ServerScreens = {
     $$('[data-watch]').forEach(b => b.onclick = () => { const s = S.screens.find(z => z.id === b.dataset.watch); modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(s.name)}</h2><button class="btn sm ghost" data-close>Close</button></div><div style="margin-top:12px">${tv('player.html?screen=' + encodeURIComponent(s.id) + '&embed&live')}</div><p class="small muted">What this TV plays: the published version of its timeline.</p>`); });
     $$('[data-tvout]').forEach(b => b.onclick = () => { const s = S.screens.find(z => z.id === b.dataset.tvout); modal(`<h2>Sign out ${esc(s.name)}?</h2><p>The TV stops broadcasting and shows its sign-in screen. Someone has to sign it in again with a TV account.</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="soGo">Sign out TV</button></div>`); $('#soGo').onclick = async () => { const r = await R.api('POST', '/tvs/' + encodeURIComponent(s.id) + '/signout'); closeModal(); if (!r.ok) return toast(r.data.error || 'Could not sign out the TV'); await R.refreshTvs(); toast('TV signed out'); }; });
   },
+  async loadSessions() {
+    const el = $('#ssRows'); if (!el) return;
+    const r = await R.api('GET', '/sessions'); if (!$('#ssRows')) return;
+    if (!r.ok) { el.innerHTML = `<div class="small" style="color:var(--red)">${esc(r.data.error || 'Could not load sign-ins.')}</div>`; return; }
+    ui.sessions = r.data.sessions; this.paintSessions();
+  },
+  paintSessions() {
+    const el = $('#ssRows'); if (!el || !ui.sessions) return; const all = ui.sessions;
+    const who = $('#ssWho'); const keep = who.dataset.want || who.value; who.dataset.want = '';
+    const people = [...new Map(all.map(x => [x.userId, x])).values()].sort((a, b) => a.name.localeCompare(b.name));
+    who.innerHTML = '<option value="">Everyone</option>' + people.map(p => `<option value="${esc(p.userId)}">${esc(p.name)} (${all.filter(x => x.userId === p.userId).length})</option>`).join(''); who.value = people.some(p => p.userId === keep) ? keep : '';
+    const f = { who: who.value, kind: $('#ssKind').value, dev: $('#ssDev').value, on: $('#ssOn').checked };
+    const rows = all.filter(x => (!f.who || x.userId === f.who) && (!f.kind || x.kind === f.kind) && (!f.dev || x.device.type === f.dev) && (!f.on || x.online));
+    $('#ssSum').textContent = `${all.length} sign-in${all.length === 1 ? '' : 's'} · ${people.length} ${people.length === 1 ? 'person' : 'people'} · ${all.filter(x => x.online).length} online now`;
+    const roles = R.roles || {}; const ago = t => t ? fmtDT(new Date(t).toISOString()) : '—';
+    if (!rows.length) { el.innerHTML = '<div class="empty">No sign-ins match these filters.</div>'; return; }
+    el.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>Person</th><th>Signed in to</th><th>Device</th><th>Status</th><th>Signed in</th><th></th></tr></thead><tbody>${rows.map(x => `<tr>
+      <td><b>${esc(x.name)}</b>${x.me ? ' <span class="chip">You, here</span>' : ''}<div class="small muted">${esc(x.username)} · ${esc(roles[x.role] || x.role)}</div></td>
+      <td>${x.kind === 'tv' ? `TV player<div class="small muted">${esc(x.tvName)}${x.tvLocation ? ' · ' + esc(x.tvLocation) : ''}</div>` : 'Dashboard'}</td>
+      <td>${esc(x.device.label)}</td>
+      <td>${x.online ? '<span class="chip ok"><span class="dot on"></span>Online</span>' : `<span class="small muted">Last active ${ago(x.lastActive)}</span>`}</td>
+      <td class="small">${x.created ? fmtDT(x.created) : '—'}</td>
+      <td style="text-align:right">${x.me ? '' : `<button class="btn sm ghost" data-ssout="${esc(x.sid)}" style="color:var(--red)">Sign out</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+    $$('[data-ssout]').forEach(b => b.onclick = async () => { const x = ui.sessions.find(z => z.sid === b.dataset.ssout); const r2 = await R.api('DELETE', '/sessions/' + x.sid); toast(r2.ok ? `${x.name} is signed out on ${x.device.label}.` : (r2.data.error || 'Could not sign out')); ServerScreens.loadSessions(); });
+  },
   after() {
-    this.update(); this.loadShares();
+    this.update(); this.loadShares(); this.loadSessions(); ui.ssAt = Date.now();
+    const sf = ui.ssF || {}; if ($('#ssKind')) { $('#ssKind').value = sf.kind || ''; $('#ssDev').value = sf.dev || ''; $('#ssOn').checked = !!sf.on; $('#ssWho').dataset.want = sf.who || ''; }
+    ['#ssWho', '#ssKind', '#ssDev', '#ssOn'].forEach(id => { const e = $(id); if (e) e.onchange = () => { ui.ssF = { who: $('#ssWho').value, kind: $('#ssKind').value, dev: $('#ssDev').value, on: $('#ssOn').checked }; this.paintSessions(); }; });
+    const rf = $('#ssRef'); if (rf) rf.onclick = () => { this.loadSessions(); this.loadShares(); };
     const mk = $('#shMake'); if (mk) mk.onclick = async () => {
       mk.disabled = true; const r = await R.api('POST', '/shares', { timeline: $('#shTl').value, name: $('#shName').value, concept: $('#shLook').value, lang: $('#shLang').value, days: +$('#shDays').value }); mk.disabled = false;
       if (!r.ok) return toast(r.data.error || 'Could not create the link');
       $('#shName').value = ''; await this.loadShares();
       shareLink(`Broadcast link · ${r.data.share.name}`, `${location.origin}/player.html?share=${r.data.share.key}`, 'Open this address on the TV, computer or phone that should play the broadcast, or scan the QR code with a phone.', SHARE_NOTE);
     };
-    $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', location.origin + '/', 'Colleagues open this on their computer and sign in with the username and password a Super Admin gave them.'); }, tick() { this.update(); }
+    $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', location.origin + '/', 'Colleagues open this on their computer and sign in with the username and password a Super Admin gave them.'); }, tick() { this.update(); if (Date.now() - (ui.ssAt || 0) > 30000) { ui.ssAt = Date.now(); if (!document.activeElement || !document.activeElement.closest('#ssRows, .card select')) { this.loadSessions(); this.loadShares(); } } }
 };
 V.screens = SERVER ? ServerScreens : LocalScreens;
 const baseURL = () => location.href.split(/[?#]/)[0].replace(/[^/]*$/, '');

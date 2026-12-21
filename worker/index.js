@@ -94,6 +94,23 @@ const DASH_COOKIE = 'gbm_dash', TV_COOKIE = 'gbm_tv';
 const DASH_TTL = 12 * 3600, TV_TTL = 180 * 24 * 3600;
 const CHUNK = 1024 * 1024, MAX_MEDIA = 60 * 1024 * 1024, MAX_BIG = 300 * 1024 * 1024, PART = 4 * CHUNK;
 const MEDIA_TYPES = /^(image\/(png|jpeg|webp|svg\+xml)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|x-m4a|aac|ogg|wav|x-wav))$/;
+// A plain-words name for the device a browser runs on, from its user-agent.
+export function describeUA(ua) {
+  ua = String(ua || ''); if (!ua) return { type: 'other', label: 'Unknown device' };
+  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox\//.test(ua) ? 'Firefox' : /Silk\//.test(ua) ? 'Silk' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'browser';
+  let type = 'computer', os = 'Computer';
+  if (/Android/.test(ua) && /(\bTV\b|AFT[A-Z]|BRAVIA|GoogleTV|Android TV|AndroidTV|SMART-TV|Chromecast|MiTV|; [A-Z0-9-]*TV[ ;)])/i.test(ua)) { type = 'tv'; os = 'Android TV'; }
+  else if (/SMART-TV|SmartTV|Tizen|Web0S|webOS|HbbTV|NetCast/i.test(ua)) { type = 'tv'; os = 'Smart TV'; }
+  else if (/iPhone|iPod/.test(ua)) { type = 'phone'; os = 'iPhone'; }
+  else if (/iPad/.test(ua)) { type = 'tablet'; os = 'iPad'; }
+  else if (/Android/.test(ua)) { type = /Mobile/.test(ua) ? 'phone' : 'tablet'; os = type === 'phone' ? 'Android phone' : 'Android tablet'; }
+  else if (/Windows/.test(ua)) os = 'Windows computer';
+  else if (/Macintosh|Mac OS X/.test(ua)) os = 'Mac';
+  else if (/CrOS/.test(ua)) os = 'Chromebook';
+  else if (/Linux/.test(ua)) os = 'Linux computer';
+  else { type = 'other'; os = 'Device'; }
+  return { type, label: `${os} · ${br}` };
+}
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /* ---------------- the hub ---------------- */
@@ -115,7 +132,7 @@ export class Hub extends DurableObject {
       if (path === '/login' && m === 'POST') return this.login(req);
       if (path === '/logout' && m === 'POST') return this.logout(req, url);
       if (path.startsWith('/media/') && m === 'GET') return this.mediaGet(req, path.slice(7), url);
-      if (path === '/share/feed' && m === 'GET') return this.shareFeed(url);
+      if (path === '/share/feed' && m === 'GET') return this.shareFeed(url, req);
 
       const kind = url.searchParams.get('as') === 'tv' || req.headers.get('x-gbm-client') === 'tv' ? 'tv' : 'dash';
       const ses = await this.session(req, kind);
@@ -152,6 +169,9 @@ export class Hub extends DurableObject {
       const upm = path.match(/^\/media\/upload\/(md_[a-f0-9]{16})(\/done)?$/);
       if (upm && m === 'PUT' && !upm[2]) return this.uploadPart(req, user, upm[1], +url.searchParams.get('part'));
       if (upm && m === 'POST' && upm[2]) return this.uploadDone(user, upm[1]);
+      if (path === '/sessions' && m === 'GET') { if (!can('users.manage')) return fail(403, 'Only Super Admins see who is signed in.'); return json({ sessions: await this.sessionList(tokenHash) }); }
+      const ssm = path.match(/^\/sessions\/([a-f0-9]{16})$/);
+      if (ssm && m === 'DELETE') { if (!can('users.manage')) return fail(403, 'Only Super Admins can sign people out.'); return this.sessionDrop(user, ssm[1], tokenHash); }
       if (path === '/users' && m === 'GET' && !can('users.manage')) return fail(403, 'Only Super Admins manage users.');
       if (path === '/users' && m === 'GET') return json({ users: (await this.users()).map(u => this.pub(u)), roles: roleNames(st.data.settings), defaults: DEFAULT_ROLE_PERMS, hrCategories: HR_CATEGORIES });
       if (path === '/users' && m === 'POST') { if (!can('users.manage')) return fail(403, 'Only Super Admins manage users.'); return this.createUser(req, user); }
@@ -193,7 +213,7 @@ export class Hub extends DurableObject {
     await this.setPassword(user, b.password);
     await this.ctx.storage.put('users', [user]);
     await this.audit(user, 'Set up GBM LIVE and created the first Super Admin account');
-    return this.startSession(user, 'dash');
+    return this.startSession(user, 'dash', null, req);
   }
 
   async setPassword(user, password) {
@@ -232,15 +252,16 @@ export class Hub extends DurableObject {
       await this.ctx.storage.put('tvs', tvs);
       await this.audit(user, `Signed in a TV: ${tvs[deviceId].name}${tvs[deviceId].location ? ' (' + tvs[deviceId].location + ')' : ''}`);
       this.notify({ t: 'tvs' });
-      return this.startSession(user, 'tv', deviceId);
+      return this.startSession(user, 'tv', deviceId, req);
     }
     await this.audit(user, 'Signed in');
-    return this.startSession(user, 'dash');
+    return this.startSession(user, 'dash', null, req);
   }
 
-  async startSession(user, kind, deviceId) {
+  async startSession(user, kind, deviceId, req) {
     const token = randHex(32); const ttl = kind === 'tv' ? TV_TTL : DASH_TTL;
-    await this.ctx.storage.put('sess:' + await sha256(token), { userId: user.id, kind, deviceId: deviceId || null, exp: Date.now() + ttl * 1000 });
+    const ua = req ? String(req.headers.get('user-agent') || '').slice(0, 300) : '';
+    await this.ctx.storage.put('sess:' + await sha256(token), { userId: user.id, kind, deviceId: deviceId || null, exp: Date.now() + ttl * 1000, created: new Date().toISOString(), ua });
     return json({ ok: true, user: this.pub(user), device: deviceId || null }, 200, { 'set-cookie': cookie(kind === 'tv' ? TV_COOKIE : DASH_COOKIE, token, ttl) });
   }
 
@@ -251,6 +272,7 @@ export class Hub extends DurableObject {
     const user = (await this.users()).find(u => u.id === sess.userId);
     if (!user || user.active === false) return null;
     if (kind === 'tv') { const tvs = (await this.ctx.storage.get('tvs')) || {}; if (!tvs[sess.deviceId] || !tvs[sess.deviceId].signedIn) return null; }
+    this.live['s:' + tokenHash.slice(0, 16)] = Date.now();
     return { user, sess, tokenHash };
   }
 
@@ -574,10 +596,39 @@ export class Hub extends DurableObject {
       publishedAt: tl ? tl.at : null
     });
   }
+  /* ----- who is signed in, on which device ----- */
+  async sessionList(myHash) {
+    const all = await this.ctx.storage.list({ prefix: 'sess:' }); const users = await this.users(); const tvs = (await this.ctx.storage.get('tvs')) || {};
+    const online = new Set(this.ctx.getWebSockets().map(ws => (ws.deserializeAttachment() || {}).sid).filter(Boolean));
+    const out = []; const now = Date.now();
+    for (const [k, x] of all) {
+      if (x.exp < now) { await this.ctx.storage.delete(k); continue; }
+      const u = users.find(y => y.id === x.userId); if (!u) continue;
+      const sid = k.slice(5, 21); const tv = x.deviceId ? tvs[x.deviceId] : null;
+      if (x.kind === 'tv' && (!tv || !tv.signedIn)) continue;
+      const seen = Math.max(this.live['s:' + sid] || 0, tv && this.live[x.deviceId] ? this.live[x.deviceId].lastSeen || 0 : 0, tv ? tv.lastSeen || 0 : 0);
+      out.push({ sid, kind: x.kind, userId: u.id, name: u.name, username: u.username, role: u.role, created: x.created || (tv && tv.signedInAt) || null,
+        lastActive: seen || null, online: online.has(sid), device: describeUA(x.ua), tvName: tv ? tv.name : '', tvLocation: tv ? tv.location : '', me: sid === String(myHash || '').slice(0, 16) });
+    }
+    return out.sort((a, b) => (b.online - a.online) || ((b.lastActive || 0) - (a.lastActive || 0)));
+  }
+  async sessionDrop(admin, sid, myHash) {
+    if (sid === String(myHash || '').slice(0, 16)) return fail(400, 'This is your own sign-in. Use Sign out at the top instead.');
+    const all = await this.ctx.storage.list({ prefix: 'sess:' + sid }); const hit = [...all][0]; if (!hit) return fail(404, 'That sign-in has already ended.');
+    const [k, x] = hit; const u = (await this.users()).find(y => y.id === x.userId);
+    await this.ctx.storage.delete(k);
+    if (x.kind === 'tv' && x.deviceId) { const tvs = (await this.ctx.storage.get('tvs')) || {}; if (tvs[x.deviceId]) { tvs[x.deviceId].signedIn = false; await this.ctx.storage.put('tvs', tvs); } this.notify({ t: 'tvs' }, 'dash'); }
+    for (const ws of this.ctx.getWebSockets()) if ((ws.deserializeAttachment() || {}).sid === sid) { try { ws.send(JSON.stringify({ t: 'signedout' })); ws.close(4001, 'signed out'); } catch (e) {} }
+    await this.audit(admin, `Signed out ${u ? u.name : 'a user'} on ${describeUA(x.ua).label}${x.kind === 'tv' ? ' (TV player)' : ' (dashboard)'}`);
+    return json({ ok: true });
+  }
+
   /* ----- broadcast links: watch one published timeline without signing in ----- */
   async shareList() {
     const sh = (await this.ctx.storage.get('shares')) || {};
-    return Object.values(sh).filter(x => !x.revoked).map(x => Object.assign({}, x, { lastSeen: (this.live['share:' + x.id] || {}).at || x.lastSeen || null, expired: !!(x.expires && Date.parse(x.expires) < Date.now()) }));
+    const now = Date.now();
+    return Object.values(sh).filter(x => !x.revoked).map(x => { const L = this.live['share:' + x.id] || {}; const vs = Object.values(L.viewers || {}).filter(v => now - v.at < 70e3);
+      return Object.assign({}, x, { lastSeen: L.at || x.lastSeen || null, expired: !!(x.expires && Date.parse(x.expires) < now), watching: vs.length, viewers: vs.map(v => ({ device: v.device, at: v.at })) }); });
   }
   async shareCreate(req, user, st) {
     const b = await req.json().catch(() => ({}));
@@ -619,10 +670,16 @@ export class Hub extends DurableObject {
       publishedAt: tl.at
     };
   }
-  async shareFeed(url) {
+  async shareFeed(url, req) {
     const x = await this.shareByKey(url.searchParams.get('k'));
     if (!x) return fail(404, 'This broadcast link is turned off or has expired. Ask a GBM LIVE admin for a new one.');
-    this.live['share:' + x.id] = { at: Date.now() };
+    // Count the screens playing this link: each browser sends its own random id with every check (about every 20 s).
+    const L = this.live['share:' + x.id] || (this.live['share:' + x.id] = { viewers: {} }); L.at = Date.now();
+    const vid = url.searchParams.get('v');
+    if (vid && /^[a-z0-9]{8,24}$/.test(vid)) {
+      L.viewers[vid] = { at: L.at, device: (L.viewers[vid] && L.viewers[vid].device) || describeUA(req.headers.get('user-agent')) };
+      const ids = Object.keys(L.viewers); if (ids.length > 300) ids.sort((a, b) => L.viewers[a].at - L.viewers[b].at).slice(0, ids.length - 300).forEach(i => delete L.viewers[i]);
+    }
     const f = await this.shareState(x); if (!f) return fail(404, 'Nothing has been published on this timeline yet.');
     return json(Object.assign({ server: true }, f), 200, { 'x-robots-tag': 'noindex, nofollow' });
   }
@@ -659,7 +716,7 @@ export class Hub extends DurableObject {
     const ses = await this.session(req, kind); if (!ses) return fail(401, 'Please sign in.');
     const pair = new WebSocketPair(); const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [kind]);
-    server.serializeAttachment({ kind, userId: ses.user.id, deviceId: ses.sess.deviceId || null });
+    server.serializeAttachment({ kind, userId: ses.user.id, deviceId: ses.sess.deviceId || null, sid: ses.tokenHash.slice(0, 16) });
     if (kind === 'tv') this.notify({ t: 'tvs' }, 'dash');
     return new Response(null, { status: 101, webSocket: client });
   }
