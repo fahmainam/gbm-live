@@ -81,6 +81,19 @@
     const ms = Math.max(0, Date.parse(to) - Date.now()); const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60, s = Math.floor(ms / 1e3) % 60;
     return [[d, 'days'], [h, 'hours'], [m, 'minutes'], [s, 'seconds']].map(([v, l]) => `<div><b>${String(v).padStart(2, '0')}</b><span>${l}</span></div>`).join('');
   }
+  const isMsg = a => a.category === 'management';
+  const bannerHTML = a => isMsg(a) && a.banner ? `<div class="mbanner"><img data-banner="${esc(a.banner)}" alt=""></div>` : '';
+  const msgHTML = a => isMsg(a) && a.description ? `<div class="mscroll"><div class="mtrack">${esc(a.description)}</div></div>` : '';
+  // long messages scroll up slowly: a pause to read the start, then up to the last line, timed to fit the announcement
+  async function msgFx(a) {
+    if (!isMsg(a)) return;
+    const $$ = s => [...document.querySelectorAll(s)];
+    await Promise.all($$('img[data-banner]').map(async im => { const u = await GBM.mediaURL(im.dataset.banner); if (!u) return im.parentNode.remove(); im.src = u; await new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 3000); }); }));
+    try { await document.fonts.ready; } catch (e) {}
+    $$('.mscroll').forEach(box => { const tr = box.firstElementChild; if (!box.offsetParent) return; const over = tr.offsetHeight - box.clientHeight; box.classList.toggle('long', over > 4); if (over <= 4) return;
+      const show = Math.max(8, +a.duration || 10); const dur = Math.max(4, Math.min(over / 22, show - 6));
+      tr.style.setProperty('--mover', -over + 'px'); tr.style.animation = `mscroll ${dur.toFixed(1)}s linear 3s forwards`; });
+  }
   function compHTML(a) {
     const cat = GBM.CATEGORIES[a.category] || GBM.CATEGORIES.corporate; const L = lang(); const dir = L === 'ar' ? 'rtl' : 'ltr';
     const arLine = (L === 'bi' || L === 'en') && a.titleAr && L !== 'ar' ? `<div class="ar">${esc(a.titleAr)}</div>` : '';
@@ -99,7 +112,7 @@
     if (a.type === 'visitor') return `<div class="comp center in"><div class="kick">${esc(a.title)}</div><h2>${esc((a.subtitle || '').split('·')[0])}</h2><h3>${esc((a.subtitle || '').split('·')[1] || '')}</h3><h3>${esc(a.description || '')}</h3></div>`;
     const center = a.layout === 'fullscreen';
     const rule = sceneFor(a) === 'executive' ? '<i class="rule" aria-hidden="true"></i>' : '';
-    return `<div class="comp ${center ? 'center' : ''} in" dir="${dir}"><div class="kick">${esc(L === 'ar' ? cat.ar : cat.name)}</div><h2>${esc(T(a, 'title'))}</h2>${T(a, 'subtitle') ? `<h3>${esc(T(a, 'subtitle'))}</h3>` : ''}${rule}${arLine}</div>`;
+    return `<div class="comp ${center ? 'center' : ''} ${isMsg(a) && a.description && !center ? 'msg' : ''} in" dir="${dir}"><div class="mhead">${bannerHTML(a)}<div class="kick">${esc(L === 'ar' ? cat.ar : cat.name)}</div><h2>${esc(T(a, 'title'))}</h2>${T(a, 'subtitle') ? `<h3>${esc(T(a, 'subtitle'))}</h3>` : ''}${rule}${arLine}</div>${msgHTML(a)}</div>`;
   }
 
   const EMB = {
@@ -193,7 +206,8 @@
     }
     // side panel (concepts 2 & 3)
     const pn = $('#panel');
-    pn.innerHTML = `${a.hideCat ? '' : `<div class="p-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div>`}<h1 ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'title'))}</h1>${L !== 'ar' && a.titleAr ? `<div class="p-ar">${esc(a.titleAr)}</div>` : ''}<p ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'subtitle'))}</p>${a.description && a.type !== 'joiner' ? `<p>${esc(a.description)}</p>` : ''}
+    pn.classList.toggle('msg', isMsg(a));
+    pn.innerHTML = `${bannerHTML(a)}${a.hideCat ? '' : `<div class="p-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div>`}<h1 ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'title'))}</h1>${L !== 'ar' && a.titleAr ? `<div class="p-ar">${esc(a.titleAr)}</div>` : ''}<p ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'subtitle'))}</p>${isMsg(a) ? msgHTML(a) : a.description && a.type !== 'joiner' ? `<p>${esc(a.description)}</p>` : ''}
       <div class="p-meta">${esc([a.department, a.source].filter(Boolean).join(' · '))}</div>
       ${a.qr ? `<div class="p-qr">${qrSVG(a.qr)}<span>Scan to learn more</span></div>` : ''}
       <div class="p-next"><small>COMING UP</small><ul>${upcoming.slice(0, 3).map(n => `<li><i style="background:${(GBM.CATEGORIES[n.category] || {}).accent}"></i>${esc(n.title)}</li>`).join('')}</ul></div>`;
@@ -293,7 +307,7 @@
         }
         lastCat = a.category;
         // 2. content
-        const { videoEl, minSecs } = await pre; renderChrome(a, upcoming); musicFor(a, videoEl);
+        const { videoEl, minSecs } = await pre; renderChrome(a, upcoming); musicFor(a, videoEl); msgFx(a);
         let res;
         if (videoEl && a.playToEnd) {
           const dur = isFinite(videoEl.duration) ? videoEl.duration : a.duration;

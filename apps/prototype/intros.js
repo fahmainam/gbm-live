@@ -263,7 +263,7 @@
       case 'joiner': return `<div class="gx gx-joiner" dir="${dir}">${portrait}<div class="gx-jtext">${line('gx-kicker', T || (ar ? 'مرحباً بك في عائلة جي بي إم' : 'WELCOME TO THE GBM FAMILY'))}<div class="gx-name">${esc(d.personName || title)}</div>${line('gx-role', d.personTitle || '')}${line('gx-dept', X || d.personDept || '')}</div>${logoHTML()}</div>`;
       case 'national': return `<div class="gx gx-national"><div class="gx-ar">اليوم الوطني لدولة قطر</div>${line('gx-en', T || d.title || 'Qatar National Day', `style="font-size:${fit(T || d.title || 'Qatar National Day', 120, 1700, .55)}px"`)}${line('gx-date', X || '18 · 12')}</div>`;
       case 'seasonal': return `<div class="gx gx-seasonal">${line('gx-ar', T || d.titleAr || 'رمضان كريم')}${line('gx-en', X || d.title || '')}</div>`;
-      case 'executive': return `<div class="gx gx-exec" dir="${dir}">${line('gx-kicker', T || (ar ? 'رسالة الإدارة' : 'MANAGEMENT MESSAGE'))}<div class="gx-name">${esc(d.personName || title)}</div>${line('gx-role', d.personTitle || '')}${line('gx-dept', X)}</div>`;
+      case 'executive': return `<div class="gx gx-exec" dir="${dir}">${line('gx-kicker', T || (ar ? 'رسالة الإدارة' : 'MESSAGE FROM MANAGEMENT'))}<div class="gx-name">${esc(d.personName || title)}</div>${line('gx-role', d.personTitle || '')}${line('gx-dept', X)}</div>`;
       case 'minimal': return `<div class="gx gx-minimal" dir="${dir}">${logoHTML(true)}${line('gx-cat', T || cat)}${line('gx-msub', X)}</div>`;
       case 'tech': return `<div class="gx gx-tech" dir="${dir}">${line('gx-kicker', T || (ar ? 'تسليط الضوء على التقنية' : 'TECHNOLOGY SPOTLIGHT'))}${line('gx-title', title)}${line('gx-sub', X || cat)}</div>`;
       default: {

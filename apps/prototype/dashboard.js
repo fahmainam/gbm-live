@@ -273,7 +273,7 @@ function previewModal(id, concept) {
 $('#modal .card').style.maxWidth = '980px';
 
 /* ----- create / edit wizard ----- */
-const TYPES = [['text', 'Text announcement', 'Headline on branded motion background', 'corporate'], ['image', 'Image announcement', 'PNG, JPG, WebP or SVG', 'corporate'], ['video', 'Video announcement', 'MP4, MOV or WebM', 'corporate'], ['joiner', 'New joiner', 'Photo + details → animated welcome', 'joiner'], ['birthday', 'Employee birthday', 'Photo + birthday → wishes from GBM', 'birthday'], ['executive', 'Executive message', 'Leadership portrait or video', 'management'], ['breaking', 'Breaking news', 'Red treatment, P1 priority', 'breaking'], ['partner', 'Partner news', 'Co-branded technology story', 'partner'], ['countdown', 'Event countdown', 'Live days / hours / minutes', 'events'], ['seasonal', 'Seasonal greeting', 'National Day, Ramadan, Eid', 'nationalday'], ['visitor', 'Visitor welcome', 'Reception guest screen', 'visitor']];
+const TYPES = [['text', 'Text announcement', 'Headline on branded motion background', 'corporate'], ['image', 'Image announcement', 'PNG, JPG, WebP or SVG', 'corporate'], ['video', 'Video announcement', 'MP4, MOV or WebM', 'corporate'], ['joiner', 'New joiner', 'Photo + details → animated welcome', 'joiner'], ['birthday', 'Employee birthday', 'Photo + birthday → wishes from GBM', 'birthday'], ['executive', 'Message from Management', 'Leadership message, portrait, optional title banner', 'management'], ['breaking', 'Breaking news', 'Red treatment, P1 priority', 'breaking'], ['partner', 'Partner news', 'Co-branded technology story', 'partner'], ['countdown', 'Event countdown', 'Live days / hours / minutes', 'events'], ['seasonal', 'Seasonal greeting', 'National Day, Ramadan, Eid', 'nationalday'], ['visitor', 'Visitor welcome', 'Reception guest screen', 'visitor']];
 const STEPS = ['Type', 'Content', 'Media', 'Template', 'Playback', 'Schedule', 'Preview & publish'];
 V.create = {
   html() {
@@ -301,7 +301,8 @@ V.create = {
       <label class="f">Category label on screen<select id="hideCat"><option value="0" ${!w.hideCat ? 'selected' : ''}>Show</option><option value="1" ${w.hideCat ? 'selected' : ''}>Hide while it plays</option></select><span class="h">Hide it for full-screen videos, images and galleries. The teaser before the announcement still names the category.</span></label>
       <label class="f">Arabic headline<input type="text" id="titleAr" dir="rtl" value="${esc(w.titleAr)}"></label>
       <label class="f">Arabic subtitle<input type="text" id="subtitleAr" dir="rtl" value="${esc(w.subtitleAr)}"></label>
-      <label class="f wide">Description<textarea id="description">${esc(w.description)}</textarea></label>
+      <label class="f wide">${w.category === 'management' ? 'Message' : 'Description'}<textarea id="description" ${w.category === 'management' ? 'rows="8"' : ''}>${esc(w.description)}</textarea>${w.category === 'management' ? '<span class="h">Write the full message. If it is longer than the screen, it scrolls up slowly on its own, timed to fit the playback time in step 5.</span>' : ''}</label>
+      ${w.category === 'management' ? `<label class="f wide">Title banner (optional)<input type="file" id="bannerUp" accept="image/png,image/jpeg,image/webp,image/svg+xml"><span class="h">${w.banner ? 'Banner added: it shows above the message. Choose a file to replace it. <button type="button" class="btn sm ghost" id="bannerRm">Remove banner</button>' : 'A wide image such as a heading strip or logo lockup, shown above the headline. PNG with a transparent background works best.'}</span></label>` : ''}
       <label class="f">Department<input type="text" id="department" value="${esc(w.department)}"></label>
       <label class="f">Source<input type="text" id="source" value="${esc(w.source)}"></label>
       <label class="f">QR code destination<input type="url" id="qr" value="${esc(w.qr)}" placeholder="https://"></label>
@@ -393,6 +394,9 @@ V.create = {
       if (t[0] === 'joiner') { w.title = w.title || 'Welcome to the GBM family'; w.end = new Date(Date.now() + 14 * 864e5).toISOString(); } if (t[0] === 'visitor') { w.title = 'GBM Qatar welcomes'; w.end = new Date(Date.now() + 864e5).toISOString(); } if (t[0] === 'countdown') w.countdownTo = w.countdownTo || new Date(Date.now() + 30 * 864e5).toISOString(); ui.step = 1; render(); });
     const tb = $('#t_bg'); if (tb) tb.onchange = async () => { const f = tb.files[0]; if (!f) return; self.read(); if (!/^(image\/(png|jpeg|webp)|video\/(mp4|webm))$/.test(f.type)) return toast('Use a PNG, JPG, WebP, MP4 or WebM file'); if (f.size > 60 * 1048576) return toast('Keep teaser backgrounds under 60 MB'); const id = await GBM.mediaPut(f); w.intro.bg = { id, name: f.name, kind: f.type.startsWith('video') ? 'video' : 'image' }; toast('Teaser background added'); render(); };
     if ($('#t_bgrm')) $('#t_bgrm').onclick = e => { e.preventDefault(); self.read(); delete w.intro.bg; render(); };
+    const bu = $('#bannerUp'); if (bu) bu.onchange = async () => { const f = bu.files[0]; if (!f) return; self.read(); w.banner = await GBM.mediaPut(f); toast('Title banner added'); render(); };
+    if ($('#bannerRm')) $('#bannerRm').onclick = e => { e.preventDefault(); self.read(); delete w.banner; render(); };
+    if ($('#category')) $('#category').addEventListener('change', () => { self.read(); render(); });
     const pp = $('#p_photo'); if (pp) pp.onchange = async () => { const f = pp.files[0]; if (!f) return; self.read(); w.person = w.person || {}; w.person.photoId = await GBM.mediaPut(f); toast('Photo uploaded'); };
     const drop = $('#drop'); if (drop) {
       const fi = $('#file'); drop.onclick = () => fi.click(); drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') fi.click(); };
@@ -870,7 +874,7 @@ V.sim = {
 
 /* ----- motion graphics gallery ----- */
 // What each GBM animation says by default: [headline, second line].
-const TEASER_WORDS = { network: ['LIVE', 'the announcement’s category'], breaking: ['BREAKING NEWS', 'the announcement’s headline'], joiner: ['WELCOME TO THE GBM FAMILY', 'the new joiner’s department'], tech: ['TECHNOLOGY SPOTLIGHT', 'the announcement’s category'], national: ['Qatar National Day', '18 · 12'], seasonal: ['رمضان كريم', 'the announcement’s headline'], executive: ['MANAGEMENT MESSAGE', 'nothing extra'], minimal: ['the announcement’s category', 'nothing extra'], birthday: ['HAPPY BIRTHDAY', 'nothing extra'] };
+const TEASER_WORDS = { network: ['LIVE', 'the announcement’s category'], breaking: ['BREAKING NEWS', 'the announcement’s headline'], joiner: ['WELCOME TO THE GBM FAMILY', 'the new joiner’s department'], tech: ['TECHNOLOGY SPOTLIGHT', 'the announcement’s category'], national: ['Qatar National Day', '18 · 12'], seasonal: ['رمضان كريم', 'the announcement’s headline'], executive: ['MESSAGE FROM MANAGEMENT', 'nothing extra'], minimal: ['the announcement’s category', 'nothing extra'], birthday: ['HAPPY BIRTHDAY', 'nothing extra'] };
 V.motion = {
   html() {
     const m = (S.settings.motion || {})[ui.motion] || {};

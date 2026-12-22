@@ -21,7 +21,7 @@
     breaking:   { name: 'Breaking News', ar: 'عاجل', color: '#D7263D', accent: '#FFFFFF', intro: 'breaking', icon: '⚡' },
     corporate:  { name: 'Corporate Announcement', ar: 'إعلان مؤسسي', color: '#0B2545', accent: '#6DBD4F', intro: 'network', icon: '◆' },
     joiner:     { name: 'New Joiner', ar: 'موظف جديد', color: '#1C6E8C', accent: '#6DBD4F', intro: 'joiner', icon: '★' },
-    management: { name: 'Management Message', ar: 'رسالة الإدارة', color: '#14213D', accent: '#C9D1DB', intro: 'executive', icon: '◈' },
+    management: { name: 'Message from Management', ar: 'رسالة الإدارة', color: '#14213D', accent: '#C9D1DB', intro: 'executive', icon: '◈' },
     technology: { name: 'Technology News', ar: 'أخبار التقنية', color: '#0E4D92', accent: '#3FC1E0', intro: 'tech', icon: '⬡' },
     partner:    { name: 'Partner News', ar: 'أخبار الشركاء', color: '#204E4A', accent: '#6DBD4F', intro: 'tech', icon: '⟡' },
     government: { name: 'Government Updates', ar: 'تحديثات حكومية', color: '#3B3F4A', accent: '#C9D1DB', intro: 'minimal', icon: '▣' },
@@ -42,7 +42,7 @@
   const INTRO_TEMPLATES = {
     none: 'No introduction', network: '01 · GBM News Network', breaking: '02 · Breaking News',
     joiner: '03 · New Joiner Reveal', tech: '04 · Technology Spotlight', national: '05 · Qatar National Day',
-    seasonal: '06 · Ramadan & Eid', executive: '07 · Executive Message', minimal: '08 · Minimal Corporate', birthday: '09 · Happy Birthday'
+    seasonal: '06 · Ramadan & Eid', executive: '07 · Message from Management', minimal: '08 · Minimal Corporate', birthday: '09 · Happy Birthday'
   };
   const INTRO_DEFAULT_SEC = { none: 0, network: 4.5, breaking: 3.5, joiner: 6, tech: 4, national: 5, seasonal: 5, executive: 4.5, minimal: 3, birthday: 5 };
   // Built-in teasers plus the custom ones made in Motion Graphics (settings.motion keys starting cx_).

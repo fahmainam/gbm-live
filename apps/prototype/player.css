@@ -319,3 +319,22 @@ body.cursor{cursor:default}
 .gx-minimal .gx-msub{color:var(--navy);font-size:30px;margin-top:12px;opacity:.75;animation-delay:1.3s}
 
 #sndbtn{position:fixed;left:10px;bottom:calc(9vh + 6px);z-index:60;font:600 13px Inter,system-ui,sans-serif;color:#fff;background:rgba(6,20,43,.82);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;cursor:pointer}#sndbtn.on{border-color:#6DBD4F;background:rgba(18,60,30,.88)}#sndbtn:focus-visible{outline:2px solid #6DBD4F;outline-offset:2px}
+
+/* Message from Management: optional title banner + auto-scrolling message */
+.mbanner{flex:none;margin:0 0 26px}.mbanner img{display:block;max-height:170px;max-width:100%;object-fit:contain;border-radius:10px}
+.comp.center .mbanner img{margin:0 auto}
+.comp.msg{flex-direction:row;align-items:center;gap:90px;padding-top:150px;padding-bottom:200px}
+.comp.msg .mhead{flex:1 1 0;min-width:0}
+.comp.msg h2{font-size:80px}.comp.msg h3{font-size:36px}.comp.msg .ar{font-size:46px}
+.mscroll{flex:0 1 auto;min-height:0;overflow:hidden;margin-top:28px;max-width:1500px;position:relative}
+.comp.msg .mscroll{flex:1 1 0;min-width:0;max-height:100%;margin-top:0;padding-left:44px;border-left:3px solid rgba(109,189,79,.55)}
+.mscroll.long{-webkit-mask-image:linear-gradient(transparent,#000 6%,#000 88%,transparent);mask-image:linear-gradient(transparent,#000 6%,#000 88%,transparent)}
+.mtrack{white-space:pre-line;font-size:38px;line-height:1.5;opacity:.92;padding:6px 0 40px}
+.c-studio .comp .mtrack,.c-minimal .comp .mtrack{font-size:30px}
+@keyframes mscroll{to{transform:translateY(var(--mover))}}
+#panel.msg .mbanner{margin:0 0 18px}#panel.msg .mbanner img{max-height:120px}
+#panel.msg .mscroll{flex:1 1 auto;margin-top:16px}
+#panel.msg .mtrack{font-size:26px;line-height:1.5}
+.c-minimal #panel.msg .mtrack{font-size:28px;color:#3A4D66;opacity:1}
+#panel.msg .p-next{display:none}
+@media (prefers-reduced-motion:reduce){.mtrack{animation-duration:0s!important}}
