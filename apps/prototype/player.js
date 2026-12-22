@@ -85,10 +85,12 @@
   }
   const isMsg = a => a.category === 'management';
   const bannerHTML = a => isMsg(a) && a.banner ? `<div class="mbanner"><img data-banner="${esc(a.banner)}" alt=""></div>` : '';
-  const msgHTML = a => isMsg(a) && a.description ? `<div class="mscroll"><div class="mtrack">${esc(a.description)}</div></div>` : '';
+  const msgHTML = a => a.description && a.type !== 'joiner' ? `<div class="mscroll"><div class="mtrack">${esc(a.description)}</div></div>` : '';
+  const bgMode = a => a.mediaMode === 'bg' && GBM.mediaList(a).length > 0;
+  // Arabic lines for bilingual screens: headline and/or subtitle, whichever were filled in
+  const arLines = (a, cls) => [a.titleAr ? `<div class="${cls}">${esc(a.titleAr)}</div>` : '', a.subtitleAr ? `<div class="${cls} ar2">${esc(a.subtitleAr)}</div>` : ''].join('');
   // long messages scroll up slowly: a pause to read the start, then up to the last line, timed to fit the announcement
   async function msgFx(a) {
-    if (!isMsg(a)) return;
     const $$ = s => [...document.querySelectorAll(s)];
     await Promise.all($$('img[data-banner]').map(async im => { const u = await GBM.mediaURL(im.dataset.banner); if (!u) return im.parentNode.remove(); im.src = u; await new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 3000); }); }));
     try { await document.fonts.ready; } catch (e) {}
@@ -98,7 +100,7 @@
   }
   function compHTML(a) {
     const cat = GBM.CATEGORIES[a.category] || GBM.CATEGORIES.corporate; const L = lang(); const dir = L === 'ar' ? 'rtl' : 'ltr';
-    const arLine = (L === 'bi' || L === 'en') && a.titleAr && L !== 'ar' ? `<div class="ar">${esc(a.titleAr)}</div>` : '';
+    const arLine = (L === 'bi' || L === 'en') ? arLines(a, 'ar') : '';
     if (a.type === 'ident') return `<div class="comp center ident in"><span class="gx-logo"><b>GBM</b><i></i></span><div class="tag">${esc(T(a, 'subtitle'))}</div></div>`;
     if (a.type === 'birthday' && a.person) {
       return `<div class="comp joiner bday in" dir="${dir}"><div class="portrait" data-photo="1"><span>${esc(a.person.initials || '')}</span></div>
@@ -151,7 +153,17 @@
     return { videoEl: null, minSecs: Math.ceil(secs) };
   }
 
+  let rvGen = 0;
   async function renderVisual(a) {
+    const g = ++rvGen; const r = await renderVisual0(a); const v = $('#visual');
+    if (g !== rvGen) return r; // a newer render started meanwhile
+    if (bgMode(a) && !textHidden(a) && concept() === 'network' && v.querySelector('.media-fit, .gal')) {
+      v.classList.add('bgtext'); v.insertAdjacentHTML('beforeend', '<div class="bgdim"></div>');
+      const w = document.createElement('div'); w.innerHTML = compHTML(a); v.appendChild(w.firstElementChild);
+    }
+    return r;
+  }
+  async function renderVisual0(a) {
     const v = $('#visual'); if (stopScene) { stopScene(); stopScene = null; } v.innerHTML = ''; v.className = a.fit === 'cover' ? 'fit-cover' : '';
     layoutClasses(a);
     const items = GBM.mediaList(a); let videoEl = null;
@@ -201,15 +213,15 @@
     const hasMedia = GBM.mediaList(a).length > 0;
     l3.classList.toggle('side', $('#visual').classList.contains('tall'));
     l3.classList.toggle('compact', $('#visual').classList.contains('gallery') || !!a.hideCat);
-    const wantL3 = !textHidden(a) && a.layout !== 'fullscreen' && concept() === 'network' && (hasMedia || !['ident', 'joiner', 'countdown', 'visitor'].includes(a.type)) && hasMedia;
+    const wantL3 = !textHidden(a) && !bgMode(a) && a.layout !== 'fullscreen' && concept() === 'network' && (hasMedia || !['ident', 'joiner', 'countdown', 'visitor'].includes(a.type)) && hasMedia;
     if (wantL3) {
-      l3.innerHTML = `<div class="l3-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div><div class="l3-body" ${L === 'ar' ? 'dir="rtl"' : ''}><h1>${esc(T(a, 'title'))}</h1><p>${esc(T(a, 'subtitle'))}</p><div class="meta"><span>${esc(a.department || '')}</span><span>${esc(a.source || '')}</span><span>${GBM.dohaDate(new Date(a.publishedAt || a.createdAt), 'en')}</span></div></div>${a.qr ? `<div class="qr">${qrSVG(a.qr)}<small>Scan to learn more</small></div>` : ''}`;
+      l3.innerHTML = `<div class="l3-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div><div class="l3-body" ${L === 'ar' ? 'dir="rtl"' : ''}><h1>${esc(T(a, 'title'))}</h1><p>${esc(T(a, 'subtitle'))}</p>${L !== 'ar' ? arLines(a, 'l3-ar') : ''}${a.description ? `<p class="l3-desc">${esc(a.description)}</p>` : ''}<div class="meta"><span>${esc(a.department || '')}</span><span>${esc(a.source || '')}</span><span>${GBM.dohaDate(new Date(a.publishedAt || a.createdAt), 'en')}</span></div></div>${a.qr ? `<div class="qr">${qrSVG(a.qr)}<small>Scan to learn more</small></div>` : ''}`;
       setTimeout(() => l3.classList.add('on'), 500);
     }
     // side panel (concepts 2 & 3)
     const pn = $('#panel');
     pn.classList.toggle('msg', isMsg(a));
-    pn.innerHTML = `${bannerHTML(a)}${a.hideCat ? '' : `<div class="p-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div>`}<h1 ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'title'))}</h1>${L !== 'ar' && a.titleAr ? `<div class="p-ar">${esc(a.titleAr)}</div>` : ''}<p ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'subtitle'))}</p>${isMsg(a) ? msgHTML(a) : a.description && a.type !== 'joiner' ? `<p>${esc(a.description)}</p>` : ''}
+    pn.innerHTML = `${bannerHTML(a)}${a.hideCat ? '' : `<div class="p-cat">${esc(L === 'ar' ? cat.ar : cat.name)}</div>`}<h1 ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'title'))}</h1>${L !== 'ar' ? arLines(a, 'p-ar') : ''}<p ${L === 'ar' ? 'dir="rtl"' : ''}>${esc(T(a, 'subtitle'))}</p>${msgHTML(a)}
       <div class="p-meta">${esc([a.department, a.source].filter(Boolean).join(' · '))}</div>
       ${a.qr ? `<div class="p-qr">${qrSVG(a.qr)}<span>Scan to learn more</span></div>` : ''}
       <div class="p-next"><small>COMING UP</small><ul>${upcoming.slice(0, 3).map(n => `<li><i style="background:${(GBM.CATEGORIES[n.category] || {}).accent}"></i>${esc(n.title)}</li>`).join('')}</ul></div>`;
@@ -382,6 +394,7 @@
     if (!z || !HL[z]) return;
     document.querySelectorAll(HL[z]).forEach(e => { if (e.offsetParent || e.id === 'top' || e.id === 'ticker') e.classList.add('wz-hl'); });
   }
+  if (WIZ) setTimeout(() => { try { parent.postMessage({ t: 'gbm-wiz-ready' }, location.origin); } catch (e) {} }, 0);
   if (WIZ) addEventListener('message', e => {
     if (e.origin !== location.origin || e.source !== parent || !e.data) return;
     const d = e.data;

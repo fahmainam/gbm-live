@@ -343,3 +343,14 @@ body.cursor{cursor:default}
 .wz-hl{outline:6px solid #6DBD4F!important;outline-offset:8px;box-shadow:0 0 0 14px rgba(109,189,79,.18),0 0 60px rgba(109,189,79,.55)!important;border-radius:6px;animation:wzpulse 1.2s ease-in-out infinite;position:relative;z-index:40}
 #top.wz-hl,#ticker.wz-hl{outline-offset:-6px}
 @keyframes wzpulse{50%{outline-color:#B6F08F}}
+
+/* bilingual second Arabic line, description in the caption bar, media as a background behind the text */
+.comp .ar.ar2{font-size:36px;font-weight:500;margin-top:10px;opacity:.85}
+#panel .p-ar.ar2{font-size:26px;margin-top:6px}
+#l3 .l3-ar{font-size:30px;direction:rtl;text-align:left;margin-top:8px;opacity:.9;font-family:"IBM Plex Sans Arabic","Noto Sans Arabic",Inter,sans-serif}#l3 .l3-ar.ar2{font-size:24px}
+#l3 .l3-desc{font-size:24px;opacity:.85;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:1300px}
+#visual.bgtext .media-fit{filter:saturate(1.05)}
+#visual .bgdim{position:absolute;inset:0;background:linear-gradient(90deg,rgba(6,14,29,.88) 0%,rgba(6,14,29,.62) 48%,rgba(6,14,29,.25) 100%);z-index:2}
+#visual.bgtext .comp{z-index:3}
+.c-network #visual.bgtext .media-fit{object-fit:cover;width:100%;height:100%}
+#panel .mscroll{flex:0 1 auto;min-height:0;margin-top:16px}#panel .mtrack{font-size:26px;line-height:1.45;padding-bottom:10px}.c-minimal #panel .mtrack{font-size:28px;color:#3A4D66;opacity:1}
