@@ -710,8 +710,12 @@ export class Hub extends DurableObject {
     let add = false; for (const x of Object.values(sh)) if (!x.revoked && !x.slug) { x.slug = this.makeSlug(x.name, sh); add = true; } // older links get a short address too
     if (add) await this.ctx.storage.put('shares', sh);
     const now = Date.now();
-    return Object.values(sh).filter(x => !x.revoked).map(x => { const L = this.live['share:' + x.id] || {}; const vs = Object.values(L.viewers || {}).filter(v => now - v.at < 70e3);
-      return Object.assign({}, x, { lastSeen: L.at || x.lastSeen || null, expired: !!(x.expires && Date.parse(x.expires) < now), upcoming: !!(x.start && Date.parse(x.start) > now), watching: vs.length, viewers: vs.map(v => ({ device: v.device, at: v.at })) }); });
+    const out = [];
+    for (const x of Object.values(sh).filter(x => !x.revoked)) { const L = this.live['share:' + x.id] || {}; if (!L.seen) L.seen = (await this.ctx.storage.get('seen:' + x.id)) || {}; this.live['share:' + x.id] = L; }
+    return Object.values(sh).filter(x => !x.revoked).map(x => { const L = this.live['share:' + x.id] || {}; const vs = Object.entries(L.viewers || {}).filter(([, v]) => now - v.at < 70e3).map(([k, v]) => Object.assign({ vid: k }, v));
+      const sn = Object.entries(L.seen || {}).map(([k, v]) => Object.assign({ vid: k, online: vs.some(w => w.vid === k) }, v)).sort((a, b) => b.last - a.last);
+      const byType = arr => arr.reduce((o, v) => (o[v.type] = (o[v.type] || 0) + 1, o), {});
+      return Object.assign({}, x, { lastSeen: L.at || x.lastSeen || null, expired: !!(x.expires && Date.parse(x.expires) < now), upcoming: !!(x.start && Date.parse(x.start) > now), watching: vs.length, viewers: vs.map(v => ({ device: v.device, at: v.at })), nowByType: byType(vs.map(v => v.device)), seenTotal: sn.length, seenByType: byType(sn), devices: sn.slice(0, 100) }); });
   }
   async shareCreate(req, user, st) {
     const b = await req.json().catch(() => ({}));
@@ -740,7 +744,7 @@ export class Hub extends DurableObject {
   }
   async shareRevoke(user, id) {
     const sh = (await this.ctx.storage.get('shares')) || {}; if (!sh[id]) return fail(404, 'No such link.');
-    sh[id].revoked = new Date().toISOString(); sh[id].key = null; await this.ctx.storage.put('shares', sh);
+    sh[id].revoked = new Date().toISOString(); sh[id].key = null; await this.ctx.storage.put('shares', sh); await this.ctx.storage.delete('seen:' + id);
     await this.audit(user, `Turned off the broadcast link “${sh[id].name}”`);
     return json({ ok: true });
   }
@@ -815,6 +819,13 @@ export class Hub extends DurableObject {
     const vid = url.searchParams.get('v');
     if (vid && /^[a-z0-9]{8,24}$/.test(vid)) {
       L.viewers[vid] = { at: L.at, device: (L.viewers[vid] && L.viewers[vid].device) || describeUA(req.headers.get('user-agent')) };
+      // keep a small history of the devices that opened this link (saved at most every 10 minutes per device)
+      const seen = L.seen || (L.seen = (await this.ctx.storage.get('seen:' + x.id)) || {}); const o = seen[vid];
+      if (!o || L.at - o.last > 10 * 60e3) {
+        seen[vid] = { type: L.viewers[vid].device.type, label: L.viewers[vid].device.label, first: (o && o.first) || L.at, last: L.at };
+        const ks = Object.keys(seen); if (ks.length > 300) ks.sort((a, b) => seen[a].last - seen[b].last).slice(0, ks.length - 300).forEach(k => delete seen[k]);
+        await this.ctx.storage.put('seen:' + x.id, seen);
+      }
       const ids = Object.keys(L.viewers); if (ids.length > 300) ids.sort((a, b) => L.viewers[a].at - L.viewers[b].at).slice(0, ids.length - 300).forEach(i => delete L.viewers[i]);
     }
     const f = await this.shareState(x); if (!f) return fail(404, 'Nothing has been published on this timeline yet.');
