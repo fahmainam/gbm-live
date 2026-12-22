@@ -338,3 +338,8 @@ body.cursor{cursor:default}
 .c-minimal #panel.msg .mtrack{font-size:28px;color:#3A4D66;opacity:1}
 #panel.msg .p-next{display:none}
 @media (prefers-reduced-motion:reduce){.mtrack{animation-duration:0s!important}}
+
+/* editor live preview: the part of the screen a field changes */
+.wz-hl{outline:6px solid #6DBD4F!important;outline-offset:8px;box-shadow:0 0 0 14px rgba(109,189,79,.18),0 0 60px rgba(109,189,79,.55)!important;border-radius:6px;animation:wzpulse 1.2s ease-in-out infinite;position:relative;z-index:40}
+#top.wz-hl,#ticker.wz-hl{outline-offset:-6px}
+@keyframes wzpulse{50%{outline-color:#B6F08F}}

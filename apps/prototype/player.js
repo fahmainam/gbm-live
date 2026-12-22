@@ -6,6 +6,8 @@
   const P = new URLSearchParams(location.search + '&' + location.hash.slice(1));
   const SCREEN = (GBM.remote.on && (GBM.remote.kind === 'tv' || GBM.remote.kind === 'share') && GBM.remote.tv) ? GBM.remote.tv.id : (P.get('screen') || 'reception');
   const PREVIEW = P.get('preview');           // play a single announcement in a loop
+  const WIZ = PREVIEW === '_wiz';             // the editor's live preview: the draft arrives by postMessage, nothing is saved
+  let wizDraft = null, wizIntro = false;
   const FORCE_CONCEPT = P.get('concept');
   const EMBED = P.has('embed');
   const TEST = P.has('test');
@@ -23,7 +25,7 @@
   let mv; addEventListener('mousemove', () => { document.body.classList.add('cursor'); clearTimeout(mv); mv = setTimeout(() => document.body.classList.remove('cursor'), 2500); });
 
   function screenCfg() { const sc = state.screens.find(s => s.id === SCREEN) || { id: SCREEN, name: 'Preview', playlist: 'main', concept: state.settings.defaultConcept, lang: 'en' }; return P.get('playlist') ? Object.assign({}, sc, { playlist: P.get('playlist') }) : sc; }
-  function concept() { return FORCE_CONCEPT || screenCfg().concept || 'network'; }
+  function concept() { return (WIZ && document.body.dataset.force) || FORCE_CONCEPT || screenCfg().concept || 'network'; }
   function lang() { return P.get('lang') || screenCfg().lang || 'en'; }
   function applyConcept() {
     document.body.className = document.body.className.replace(/\bc-\w+/g, '').trim() + ' c-' + concept();
@@ -283,16 +285,16 @@
         if (ovShown) endOverride();
         buildTicker();
         const sc = screenCfg();
-        let list = PREVIEW ? state.announcements.filter(a => a.id === PREVIEW) : GBM.eligible(state, sc.playlist, Date.now(), SCREEN);
-        if (!list.length) { await fallback(8); continue; }
+        let list = WIZ ? (wizDraft ? [wizDraft] : []) : PREVIEW ? state.announcements.filter(a => a.id === PREVIEW) : GBM.eligible(state, sc.playlist, Date.now(), SCREEN);
+        if (!list.length) { if (WIZ) { await wait(60e3); continue; } await fallback(8); continue; }
         if (idx >= list.length) idx = 0;
         const a = list[idx]; const upcoming = list.slice(idx + 1).concat(list.slice(0, idx + 1)).filter(x => x.id !== a.id);
         cur = a; heartbeatNow(); if (TEST) testInfo(list, idx, a);
         const start = Date.now(); let status = 'completed';
         // 1. intro
         const mode = state.settings.introMode;
-        const wantIntro = a.intro && a.intro.enabled && a.intro.template !== 'none' && (+a.intro.duration > 0) &&
-          (mode === 'always' || (mode === 'category' && a.category !== lastCat) || (mode === 'interval' && (Date.now() - (window._lastIntro || 0) > 5 * 60e3)));
+        const wantIntro = a.intro && a.intro.enabled && a.intro.template !== 'none' && (+a.intro.duration > 0) && (!WIZ || wizIntro) &&
+          (WIZ || mode === 'always' || (mode === 'category' && a.category !== lastCat) || (mode === 'interval' && (Date.now() - (window._lastIntro || 0) > 5 * 60e3)));
         const cat = GBM.CATEGORIES[a.category] || {};
         const pre = renderVisual(a); // load media underneath the intro
         if (wantIntro) {
@@ -371,6 +373,20 @@
       const L = GBM.eligible(state, screenCfg().playlist, Date.now(), SCREEN); const i = L.findIndex(x => x.id === cur.id); if (i >= 0) idx = i;
     }
     heartbeatNow();
+  });
+
+  /* ---------- editor live preview: draft updates + "where does this show" highlights ---------- */
+  const HL = { topbar: '#top', ticker: '#ticker', cat: '#catchip, .comp .kick, #panel .p-cat, #l3 .l3-cat', title: '.comp h2, #panel h1, #l3 h1', subtitle: '.comp h3, #panel > p, #l3 p', ar: '.comp .ar, #panel .p-ar', desc: '.mscroll, #panel > p:nth-of-type(2), .comp .msg', media: '#visual .media-fit, #visual .gal, #visual > img, #visual > video', banner: '.mbanner', photo: '.portrait, .em-ring', qr: '#l3 .qr, #panel .p-qr', meta: '#l3 .meta, #panel .p-meta', text: '.comp, #panel, #l3', countdown: '.countdown', name: '.comp.joiner h2, .em-name' };
+  function highlight(z) {
+    document.querySelectorAll('.wz-hl').forEach(e => e.classList.remove('wz-hl'));
+    if (!z || !HL[z]) return;
+    document.querySelectorAll(HL[z]).forEach(e => { if (e.offsetParent || e.id === 'top' || e.id === 'ticker') e.classList.add('wz-hl'); });
+  }
+  if (WIZ) addEventListener('message', e => {
+    if (e.origin !== location.origin || e.source !== parent || !e.data) return;
+    const d = e.data;
+    if (d.t === 'gbm-wiz') { wizDraft = d.a; wizIntro = !!d.intro; if (d.concept) document.body.dataset.force = d.concept; idx = 0; const f = interrupt.fire; interrupt = newInterrupt(); f(); }
+    if (d.t === 'gbm-hl') highlight(d.z);
   });
 
   /* ---------- boot ---------- */

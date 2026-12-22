@@ -273,8 +273,45 @@ function previewModal(id, concept) {
 $('#modal .card').style.maxWidth = '980px';
 
 /* ----- create / edit wizard ----- */
+
+/* ---------- "where does it show" schematics for the announcement editor ---------- */
+const ZONES = { topbar: 'Top bar: GBM logo, clock and date', ticker: 'News ticker along the bottom', cat: 'Category label', title: 'Headline', subtitle: 'Subtitle', ar: 'Arabic line', desc: 'Description or message', media: 'Image, gallery or video, behind or beside the text', banner: 'Title banner above the headline', photo: 'Portrait photo', qr: 'QR code', meta: 'Department and source line', teaser: 'Teaser clip that plays before the announcement', text: 'Title and description block', countdown: 'Countdown clock', name: 'Person’s name' };
+function screenSVG(z) {
+  const on = k => z === k || (z === 'text' && ['title', 'subtitle', 'desc', 'cat', 'ar'].includes(k)); const f = k => on(k) ? '#6DBD4F' : 'rgba(255,255,255,.22)';
+  return `<svg viewBox="0 0 160 90" class="scr" aria-hidden="true"><rect width="160" height="90" rx="5" fill="#0B2545"/>${z === 'media' ? '<rect x="0" y="10" width="160" height="72" fill="rgba(109,189,79,.35)"/><path d="M96 70l14-18 10 12 7-8 15 14z" fill="#6DBD4F"/><circle cx="122" cy="30" r="5" fill="#6DBD4F"/>' : ''}
+    <rect x="0" y="0" width="160" height="10" fill="${on('topbar') ? '#6DBD4F' : 'rgba(255,255,255,.12)'}"/><rect x="5" y="3" width="16" height="4" rx="1" fill="${on('topbar') ? '#0B2545' : 'rgba(255,255,255,.35)'}"/><rect x="138" y="3" width="17" height="4" rx="1" fill="${on('topbar') ? '#0B2545' : 'rgba(255,255,255,.35)'}"/>
+    <rect x="10" y="14" width="46" height="7" rx="1.5" fill="${on('banner') ? '#6DBD4F' : 'none'}" stroke="${on('banner') ? 'none' : 'rgba(255,255,255,.14)'}" stroke-dasharray="2 2"/>
+    <rect x="10" y="25" width="24" height="3" rx="1" fill="${f('cat')}"/><rect x="10" y="31" width="78" height="7" rx="1.5" fill="${f('title')}"/><rect x="10" y="40" width="56" height="7" rx="1.5" fill="${f('title')}"/>
+    <rect x="10" y="51" width="48" height="4" rx="1" fill="${f('subtitle')}"/><rect x="10" y="58" width="36" height="4" rx="1" fill="${f('ar')}"/><rect x="10" y="65" width="70" height="2.5" rx="1" fill="${f('desc')}"/><rect x="10" y="70" width="60" height="2.5" rx="1" fill="${f('desc')}"/><rect x="10" y="75" width="34" height="2" rx="1" fill="${f('meta')}"/>
+    <circle cx="124" cy="40" r="15" fill="${on('photo') ? '#6DBD4F' : 'rgba(255,255,255,.10)'}"/><rect x="108" y="59" width="32" height="3" rx="1" fill="${on('name') ? '#6DBD4F' : 'rgba(255,255,255,.14)'}"/><rect x="138" y="62" width="14" height="14" rx="1.5" fill="${on('qr') ? '#6DBD4F' : 'rgba(255,255,255,.08)'}"/>
+    ${on('countdown') ? '<g fill="#6DBD4F"><rect x="10" y="58" width="12" height="10" rx="1.5"/><rect x="25" y="58" width="12" height="10" rx="1.5"/><rect x="40" y="58" width="12" height="10" rx="1.5"/><rect x="55" y="58" width="12" height="10" rx="1.5"/></g>' : ''}
+    <rect x="0" y="82" width="160" height="8" fill="${on('ticker') ? '#6DBD4F' : 'rgba(255,255,255,.12)'}"/><rect x="0" y="82" width="22" height="8" fill="${on('ticker') ? '#3E8E1E' : 'rgba(255,255,255,.2)'}"/>
+    ${z === 'teaser' ? '<rect width="160" height="90" rx="5" fill="rgba(6,14,29,.82)"/><text x="80" y="42" text-anchor="middle" font-size="13" font-weight="800" fill="#6DBD4F" font-family="Inter,sans-serif">GBM</text><text x="80" y="56" text-anchor="middle" font-size="6.5" font-weight="700" fill="#fff" letter-spacing="2" font-family="Inter,sans-serif">TEASER · 3–6 s</text>' : ''}</svg>`;
+}
+// small screen icon beside a field; hover or focus shows a larger preview with a caption
+const zt = (z, note) => `<span class="zt" tabindex="0" aria-label="Where it shows: ${esc(ZONES[z] || z)}">${screenSVG(z)}<span class="ztip" role="tooltip">${screenSVG(z)}<b>${esc(ZONES[z] || z)}</b>${note ? `<small>${note}</small>` : ''}</span></span>`;
+const zl = (label, z, note) => `<span class="zlab">${label}${zt(z, note)}</span>`;
+// mini picture of each built-in template for the type cards
+function typeThumb(k, cat) {
+  const c = (C[cat] || {}).color || '#0B2545', a = (C[cat] || {}).accent || '#6DBD4F';
+  const L = (x, y, w, h, f) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" fill="${f || 'rgba(255,255,255,.75)'}"/>`;
+  const art = {
+    text: L(12, 34, 80, 8) + L(12, 45, 56, 8) + L(12, 58, 40, 4, a),
+    image: '<rect x="8" y="14" width="144" height="62" rx="3" fill="rgba(255,255,255,.12)"/><path d="M30 70l30-34 20 22 14-14 30 26z" fill="rgba(255,255,255,.65)"/><circle cx="118" cy="32" r="8" fill="' + a + '"/>',
+    video: '<rect x="8" y="14" width="144" height="62" rx="3" fill="rgba(255,255,255,.12)"/><circle cx="80" cy="45" r="16" fill="rgba(255,255,255,.85)"/><path d="M75 37v16l13-8z" fill="' + c + '"/>',
+    joiner: '<circle cx="46" cy="45" r="20" fill="rgba(255,255,255,.85)"/>' + L(76, 30, 60, 5, a) + L(76, 40, 70, 8) + L(76, 52, 50, 4, 'rgba(255,255,255,.5)'),
+    birthday: '<circle cx="40" cy="40" r="10" fill="#F2A900"/><circle cx="58" cy="32" r="9" fill="#6DBD4F"/><circle cx="50" cy="52" r="8" fill="#E5547A"/>' + L(76, 34, 66, 8) + L(76, 47, 44, 4, a),
+    executive: L(12, 14, 56, 9, a) + L(12, 30, 60, 7) + L(12, 40, 44, 7) + '<rect x="96" y="28" width="2" height="46" fill="' + a + '"/>' + L(104, 30, 46, 3, 'rgba(255,255,255,.5)') + L(104, 37, 42, 3, 'rgba(255,255,255,.5)') + L(104, 44, 46, 3, 'rgba(255,255,255,.5)') + L(104, 51, 38, 3, 'rgba(255,255,255,.5)'),
+    breaking: '<rect x="0" y="28" width="160" height="16" fill="#fff"/><text x="80" y="40" text-anchor="middle" font-size="11" font-weight="900" fill="#D7263D" font-family="Inter,sans-serif">BREAKING</text>' + L(20, 52, 120, 6),
+    partner: '<rect x="30" y="26" width="40" height="22" rx="3" fill="rgba(255,255,255,.85)"/><rect x="90" y="26" width="40" height="22" rx="3" fill="' + a + '"/>' + L(40, 58, 80, 5),
+    countdown: [24, 56, 88, 120].map(x => `<rect x="${x - 12}" y="30" width="26" height="24" rx="3" fill="rgba(255,255,255,.85)"/>`).join('') + L(30, 62, 100, 4, a),
+    seasonal: '<circle cx="80" cy="38" r="15" fill="#E8C766"/><circle cx="86" cy="33" r="13" fill="' + c + '"/>' + L(40, 60, 80, 6),
+    visitor: L(50, 30, 60, 5, a) + L(30, 40, 100, 9) + L(55, 54, 50, 4, 'rgba(255,255,255,.5)')
+  }[k] || '';
+  return `<svg viewBox="0 0 160 90" class="tthumb" aria-hidden="true"><rect width="160" height="90" rx="6" fill="${c}"/><rect width="160" height="7" fill="rgba(0,0,0,.25)"/><rect y="84" width="160" height="6" fill="rgba(255,255,255,.18)"/>${art}</svg>`;
+}
 const TYPES = [['text', 'Text announcement', 'Headline on branded motion background', 'corporate'], ['image', 'Image announcement', 'PNG, JPG, WebP or SVG', 'corporate'], ['video', 'Video announcement', 'MP4, MOV or WebM', 'corporate'], ['joiner', 'New joiner', 'Photo + details → animated welcome', 'joiner'], ['birthday', 'Employee birthday', 'Photo + birthday → wishes from GBM', 'birthday'], ['executive', 'Message from Management', 'Leadership message, portrait, optional title banner', 'management'], ['breaking', 'Breaking news', 'Red treatment, P1 priority', 'breaking'], ['partner', 'Partner news', 'Co-branded technology story', 'partner'], ['countdown', 'Event countdown', 'Live days / hours / minutes', 'events'], ['seasonal', 'Seasonal greeting', 'National Day, Ramadan, Eid', 'nationalday'], ['visitor', 'Visitor welcome', 'Reception guest screen', 'visitor']];
-const STEPS = ['Type', 'Content', 'Media', 'Template', 'Playback', 'Schedule', 'Preview & publish'];
+const STEPS = ['Template', 'Content & media', 'Display & schedule', 'Review & publish'];
 V.create = {
   html() {
     if (!ui.wiz) {
@@ -285,38 +322,41 @@ V.create = {
     }
     const w = ui.wiz; w._playlists = w._playlists || S.playlists.filter(p => p.items.includes(w.id)).map(p => p.id);
     const isEdit = !!byId(w.id);
-    const body = [this.s0, this.s1, this.s2, this.s3, this.s4, this.s5, this.s6][ui.step].call(this, w);
-    return `<div class="card"><div class="row" style="justify-content:space-between"><div class="steps" style="margin:0">${STEPS.map((s, i) => `<button data-step="${i}" class="${i === ui.step ? 'on' : ''}">${i + 1}. ${s}</button>`).join('')}</div><span class="small muted">${isEdit ? 'Editing' : 'New'} · Asia/Qatar time</span></div>
+    if (ui.step > 3 || ui.step < 0) ui.step = 0;
+    const pvPane = `<aside class="wzpv"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><b>Live preview</b><div class="dirsw sm" role="group" aria-label="Preview look">${[['network', 'News Network'], ['studio', 'Studio Split'], ['minimal', 'Minimal']].map(([k, l]) => `<button data-wzc="${k}" class="${(ui.pvc || 'network') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>${tv('player.html?preview=_wiz&embed&muted')}`
+      + `<div class="row" style="justify-content:space-between;margin-top:10px;gap:8px"><span class="small muted">Point at a field to see where it shows on the TV.</span><button class="btn sm ghost" id="wzTeaser">${ui.wzIntro ? '■ Skip the teaser' : '▶ Play with teaser'}</button></div>`
+      + `<div class="wzsum small"><span>${esc(C[w.category].name)}</span><span>Teaser: ${w.intro && w.intro.enabled ? esc(GBM.teaserName(S.settings, w.intro.template)) : 'off'}</span><span>${GBM.fmtHMS(GBM.itemSeconds(w))} on screen</span></div></aside>`;
+    const body = ui.step === 3 ? this.s6(w) : `<div class="wz"><div class="wzform">${[() => this.s0(w) + this.s3(w), () => this.s1(w) + this.s2(w), () => this.s4(w) + this.s5(w)][ui.step]()}</div>${pvPane}</div>`;
+    return `<div class="card"><div class="row" style="justify-content:space-between"><div class="steps" style="margin:0">${STEPS.map((s, i) => `<button data-step="${i}" class="${i === ui.step ? 'on' : ''} ${i < ui.step ? 'done' : ''}"><i>${i < ui.step ? '✓' : i + 1}</i>${s}</button>`).join('')}</div><span class="small muted">${isEdit ? 'Editing' : 'New'} · Asia/Qatar time</span></div>
       <div style="margin-top:18px">${body}</div>
       <div class="row" style="margin-top:20px;justify-content:space-between"><button class="btn ghost" id="wBack" ${ui.step ? '' : 'disabled'}>Back</button>
-      <div class="row"><button class="btn ghost" id="wCancel">Cancel</button><button class="btn ghost" id="wDraft">Save as draft</button>${ui.step < 6 ? '<button class="btn" id="wNext">Continue</button>' : ''}</div></div></div>`;
+      <div class="row"><button class="btn ghost" id="wCancel">Cancel</button><button class="btn ghost" id="wDraft">Save as draft</button>${ui.step < 3 ? `<button class="btn" id="wNext">Continue to ${STEPS[ui.step + 1]}</button>` : ''}</div></div></div>`;
   },
-  s0(w) { return `${can('content.edit') ? '' : '<p class="muted small">HR Admins can compose New Joiner and Happy Birthday announcements. A Broadcast Admin approves them and publishes the timeline.</p>'}<div class="types">${TYPES.filter(t => can('content.edit') || HRC.includes(t[3])).map(([k, l, d]) => `<button data-type="${k}" class="${w.type === k || (k === 'image' && w.type === 'image') ? 'on' : ''}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>`; },
+  s0(w) { return `<h3 class="wsec">1 · Choose a template <span class="small muted">The live preview on the right shows it with its teaser.</span></h3>${can('content.edit') ? '' : '<p class="muted small">HR Admins can compose New Joiner and Happy Birthday announcements. A Broadcast Admin approves them and publishes the timeline.</p>'}<div class="types">${TYPES.filter(t => can('content.edit') || HRC.includes(t[3])).map(([k, l, d, cat]) => `<button data-type="${k}" class="${ui.wzType === k || (!ui.wzType && w.type === k) ? 'on' : ''}">${typeThumb(k, cat)}<b>${l}</b><span>${d}</span><em>${esc(C[cat].name)} · ${esc(GBM.teaserName(S.settings, C[cat].intro))}</em></button>`).join('')}</div>`; },
   s1(w) {
     const p = w.person || {};
-    return `<div class="form">
-      <label class="f wide">Headline<input type="text" id="title" value="${esc(w.title)}" maxlength="90"><span class="h">Keep TV headlines under about 60 characters for readability at a distance.</span></label>
-      <label class="f">Subtitle<input type="text" id="subtitle" value="${esc(w.subtitle)}"></label>
-      <label class="f">Category<select id="category">${Object.entries(C).filter(([k]) => k !== 'channel' && (can('content.edit') || HRC.includes(k))).map(([k, c]) => `<option value="${k}" ${w.category === k ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
-      <label class="f">Category label on screen<select id="hideCat"><option value="0" ${!w.hideCat ? 'selected' : ''}>Show</option><option value="1" ${w.hideCat ? 'selected' : ''}>Hide while it plays</option></select><span class="h">Hide it for full-screen videos, images and galleries. The teaser before the announcement still names the category.</span></label>
-      <label class="f">Arabic headline<input type="text" id="titleAr" dir="rtl" value="${esc(w.titleAr)}"></label>
-      <label class="f">Arabic subtitle<input type="text" id="subtitleAr" dir="rtl" value="${esc(w.subtitleAr)}"></label>
-      <label class="f wide">${w.category === 'management' ? 'Message' : 'Description'}<textarea id="description" ${w.category === 'management' ? 'rows="8"' : ''}>${esc(w.description)}</textarea>${w.category === 'management' ? '<span class="h">Write the full message. If it is longer than the screen, it scrolls up slowly on its own, timed to fit the playback time in step 5.</span>' : ''}</label>
-      ${w.category === 'management' ? `<label class="f wide">Title banner (optional)<input type="file" id="bannerUp" accept="image/png,image/jpeg,image/webp,image/svg+xml"><span class="h">${w.banner ? 'Banner added: it shows above the message. Choose a file to replace it. <button type="button" class="btn sm ghost" id="bannerRm">Remove banner</button>' : 'A wide image such as a heading strip or logo lockup, shown above the headline. PNG with a transparent background works best.'}</span></label>` : ''}
-      <label class="f">Department<input type="text" id="department" value="${esc(w.department)}"></label>
-      <label class="f">Source<input type="text" id="source" value="${esc(w.source)}"></label>
-      <label class="f">QR code destination<input type="url" id="qr" value="${esc(w.qr)}" placeholder="https://"></label>
+    return `<h3 class="wsec">Text</h3><div class="form">
+      <label class="f wide" data-zone="title">${zl('Headline', 'title')}<input type="text" id="title" value="${esc(w.title)}" maxlength="90"><span class="h">Keep TV headlines under about 60 characters for readability at a distance.</span></label>
+      <label class="f" data-zone="subtitle">${zl('Subtitle', 'subtitle')}<input type="text" id="subtitle" value="${esc(w.subtitle)}"></label>
+      <label class="f" data-zone="cat">${zl('Category', 'cat', 'Sets the colours, the label and the default teaser.')}<select id="category">${Object.entries(C).filter(([k]) => k !== 'channel' && (can('content.edit') || HRC.includes(k))).map(([k, c]) => `<option value="${k}" ${w.category === k ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
+      <label class="f" data-zone="ar">${zl('Arabic headline', 'ar', 'Shown under the English headline. Screens set to Arabic show it as the headline.')}<input type="text" id="titleAr" dir="rtl" value="${esc(w.titleAr)}"></label>
+      <label class="f" data-zone="ar">${zl('Arabic subtitle', 'ar', 'Used on screens set to Arabic.')}<input type="text" id="subtitleAr" dir="rtl" value="${esc(w.subtitleAr)}"></label>
+      <label class="f wide" data-zone="desc">${zl(w.category === 'management' ? 'Message' : 'Description', 'desc', 'In News Network it shows with photos and video; Studio Split and Minimal show it in the side panel.')}<textarea id="description" ${w.category === 'management' ? 'rows="8"' : ''}>${esc(w.description)}</textarea>${w.category === 'management' ? '<span class="h">Write the full message. If it is longer than the screen, it scrolls up slowly on its own, timed to fit the playback time in step 5.</span>' : ''}</label>
+      ${w.category === 'management' ? `<label class="f wide" data-zone="banner">${zl('Title banner (optional) · image', 'banner')}<input type="file" id="bannerUp" accept="image/png,image/jpeg,image/webp,image/svg+xml"><span class="h">${w.banner ? 'Banner added: it shows above the message. Choose a file to replace it. <button type="button" class="btn sm ghost" id="bannerRm">Remove banner</button>' : 'A wide image such as a heading strip or logo lockup, shown above the headline. PNG with a transparent background works best.'}</span></label>` : ''}
+      <label class="f" data-zone="meta">${zl('Department', 'meta')}<input type="text" id="department" value="${esc(w.department)}"></label>
+      <label class="f" data-zone="meta">${zl('Source', 'meta')}<input type="text" id="source" value="${esc(w.source)}"></label>
+      <label class="f" data-zone="qr">${zl('QR code destination', 'qr', 'Viewers scan it with a phone to open this link.')}<input type="url" id="qr" value="${esc(w.qr)}" placeholder="https://"></label>
       <label class="f">Priority<select id="priority">${Object.entries(GBM.PRIORITY).map(([k, l]) => `<option value="${k}" ${w.priority === k ? 'selected' : ''}>${k} · ${l}</option>`).join('')}</select></label>
       ${w.type === 'birthday' ? `<label class="f">Birthday<input type="date" id="p_dob" value="${p.dob ? '2000-' + esc(p.dob) : ''}"><span class="h">Only the day and month are shown on screen, never the year or age. The announcement is scheduled for that day automatically.</span></label>` : ''}
-      ${w.type === 'joiner' || w.type === 'executive' || w.type === 'birthday' ? `<label class="f">Full name<input type="text" id="p_name" value="${esc(p.name)}"></label><label class="f">Job title<input type="text" id="p_title" value="${esc(p.title)}"></label><label class="f">Department<input type="text" id="p_dept" value="${esc(p.dept)}"></label>
-        <label class="f">Photograph<input type="file" id="p_photo" accept="image/png,image/jpeg,image/webp"><span class="h">${p.photoId ? 'Photo uploaded. Choose a file to replace it.' : 'Cropped to a circle automatically.'}</span></label>` : ''}
-      ${w.type === 'countdown' ? `<label class="f">Count down to<input type="datetime-local" id="countdownTo" value="${toLocalInput(w.countdownTo)}"></label>` : ''}
+      ${w.type === 'joiner' || w.type === 'executive' || w.type === 'birthday' ? `<label class="f" data-zone="name">${zl('Full name', 'name')}<input type="text" id="p_name" value="${esc(p.name)}"></label><label class="f">Job title<input type="text" id="p_title" value="${esc(p.title)}"></label><label class="f">Department<input type="text" id="p_dept" value="${esc(p.dept)}"></label>
+        <label class="f" data-zone="photo">${zl('Photograph · image', 'photo', 'Cropped to a circle.')}<input type="file" id="p_photo" accept="image/png,image/jpeg,image/webp"><span class="h">${p.photoId ? 'Photo uploaded. Choose a file to replace it.' : 'Cropped to a circle automatically.'}</span></label>` : ''}
+      ${w.type === 'countdown' ? `<label class="f" data-zone="countdown">${zl('Count down to', 'countdown')}<input type="datetime-local" id="countdownTo" value="${toLocalInput(w.countdownTo)}"></label>` : ''}
       ${w.category === 'government' ? `<div class="hl wide">Government content needs an official source, source URL and original publication date, and cannot play until a reviewer marks it verified.</div>` : ''}
     </div>`;
   },
   s2(w) {
     const list = GBM.mediaList(w); const m = list[0];
-    return `<div class="drop" id="drop" tabindex="0">Drop images or a video here, or <u>choose files</u><div class="small">Add up to ${GAL_MAX} images to show them together: up to 3 sit side by side, more than 3 scroll across the screen from right to left. Phone-shaped (portrait) videos and posters are centred with a blurred copy behind.</div><div class="small">PNG, JPG, WebP, SVG (sanitised) · MP4, MOV, WebM</div><input type="file" id="file" multiple accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/quicktime,video/webm" hidden></div>
+    return `<h3 class="wsec" data-zone="media">${zl('Images & video for the screen', 'media', 'Fills the screen, or the media card in Studio Split and Minimal. Leave empty for an animated branded background.')}</h3><div class="drop" id="drop" tabindex="0" data-zone="media">Drop images or a video here, or <u>choose files</u><div class="small">Add up to ${GAL_MAX} images to show them together: up to 3 sit side by side, more than 3 scroll across the screen from right to left. Phone-shaped (portrait) videos and posters are centred with a blurred copy behind.</div><div class="small">PNG, JPG, WebP, SVG (sanitised) · MP4, MOV, WebM</div><input type="file" id="file" multiple accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/quicktime,video/webm" hidden></div>
       <div id="upmsg" class="small" style="margin-top:10px"></div>
       ${list.length > 1 ? `<h2 style="margin-top:16px">Gallery · ${list.length} images</h2><p class="small muted">${list.length > 3 ? 'More than 3 images: they scroll from right to left in this order and repeat.' : 'Shown side by side, centred.'} Use the arrows to change the order.</p>
         <div class="galed">${list.map((x, i) => `<div class="gitem"><div id="gth-${i}" class="thumb"></div><div class="small" title="${esc(x.name)}">${i + 1}. ${esc(x.name)}</div><div class="row" style="gap:4px"><button class="btn sm ghost" data-gmv="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Move earlier">◀</button><button class="btn sm ghost" data-gmv="${i}" data-d="1" ${i < list.length - 1 ? '' : 'disabled'} aria-label="Move later">▶</button><button class="btn sm ghost" data-grm="${i}" style="color:var(--red)">Remove</button></div></div>`).join('')}</div>
@@ -330,26 +370,27 @@ V.create = {
       ${S.media.length ? `<h2 style="margin-top:18px">Or add from the media library</h2><div class="row">${S.media.slice(-12).map(x => `<button class="btn sm ghost" data-pick="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : ''}`;
   },
   s3(w) {
-    return `<div class="form"><label class="f">Layout<select id="layout"><option value="news" ${w.layout !== 'fullscreen' ? 'selected' : ''}>Branded broadcast layout (follows each screen's concept)</option><option value="fullscreen" ${w.layout === 'fullscreen' ? 'selected' : ''}>Fullscreen content</option></select></label>
-      <label class="f">Introduction template<select id="i_tpl">${GBM.teaserList(S.settings).map(([k, l]) => `<option value="${k}" ${w.intro.template === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="f">Introduction length (seconds)<input type="number" id="i_dur" min="0" max="12" step=".5" value="${w.intro.duration}"></label>
-      <label class="f"><span>Teaser clip before this announcement</span><select id="i_on"><option value="1" ${w.intro.enabled ? 'selected' : ''}>Show teaser</option><option value="0" ${!w.intro.enabled ? 'selected' : ''}>Hide teaser</option></select></label>
-      <label class="f">Teaser title (optional)<input type="text" id="t_title" maxlength="60" value="${esc(w.intro.title || '')}" placeholder="Uses the template's wording if empty"></label>
-      <label class="f">Teaser text (optional)<input type="text" id="t_text" maxlength="90" value="${esc(w.intro.text || '')}" placeholder="For example: Big news from Cloud Solutions"></label>
-      <label class="f wide">Teaser background (optional)<input type="file" id="t_bg" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"><span class="h">${w.intro.bg ? `Using ${esc((w.intro.bg.name) || 'uploaded media')}. <a href="#" id="t_bgrm">Remove</a>` : 'An image or short video behind the teaser animation. Leave empty for the animated GBM background.'}</span></label></div>
-      <p class="small muted">Preview any template in Motion Graphics. When an intro plays (every item, only on category change, or at intervals) is set in Brand &amp; System Settings.</p>`;
+    return `<h3 class="wsec">2 · Teaser before the announcement</h3><div class="form"><label class="f" data-zone="teaser">${zl('Teaser clip', 'teaser', 'A short branded animation that plays before the announcement.')}<select id="i_on"><option value="1" ${w.intro.enabled ? 'selected' : ''}>Show teaser</option><option value="0" ${!w.intro.enabled ? 'selected' : ''}>Hide teaser</option></select></label>
+      <label class="f" data-zone="teaser">Teaser design<select id="i_tpl">${GBM.teaserList(S.settings).map(([k, l]) => `<option value="${k}" ${w.intro.template === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f" data-zone="teaser">Teaser length (seconds)<input type="number" id="i_dur" min="0" max="12" step=".5" value="${w.intro.duration}"></label>
+      <label class="f" data-zone="teaser">${zl('Teaser title (optional)', 'teaser', 'Replaces the big words of the teaser animation.')}<input type="text" id="t_title" maxlength="60" value="${esc(w.intro.title || '')}" placeholder="Uses the template's wording if empty"></label>
+      <label class="f" data-zone="teaser">${zl('Teaser text (optional)', 'teaser', 'The second line of the teaser animation.')}<input type="text" id="t_text" maxlength="90" value="${esc(w.intro.text || '')}" placeholder="For example: Big news from Cloud Solutions"></label>
+      <label class="f wide" data-zone="teaser">${zl('Teaser background (optional) · image or short video', 'teaser', 'Shown behind the teaser animation only, not behind the announcement.')}<input type="file" id="t_bg" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"><span class="h">${w.intro.bg ? `Using ${esc((w.intro.bg.name) || 'uploaded media')}. <a href="#" id="t_bgrm">Remove</a>` : 'An image or short video behind the teaser animation. Leave empty for the animated GBM background.'}</span></label></div>
+      <p class="small muted">When a teaser plays on TVs (every item, only on a category change, or at intervals) is set in Brand &amp; System Settings.</p>`;
   },
   s4(w) {
-    return `<div class="form"><div class="f"><span>Display duration <span class="small muted">hours : minutes : seconds</span></span>${hmsInput('dur', w.duration)}<input type="hidden" id="duration" value="${w.duration}"></div>
+    return `<h3 class="wsec">On screen</h3><div class="form"><label class="f" data-zone="text">${zl('Layout', 'text', 'Branded layout follows each screen’s look. Fullscreen centres the content.')}<select id="layout"><option value="news" ${w.layout !== 'fullscreen' ? 'selected' : ''}>Branded broadcast layout</option><option value="fullscreen" ${w.layout === 'fullscreen' ? 'selected' : ''}>Fullscreen content</option></select></label>
+      <label class="f" data-zone="cat">${zl('Category label on screen', 'cat')}<select id="hideCat"><option value="0" ${!w.hideCat ? 'selected' : ''}>Show</option><option value="1" ${w.hideCat ? 'selected' : ''}>Hide while it plays</option></select><span class="h">Hide it for full-screen videos, images and galleries. The teaser before the announcement still names the category.</span></label>
+      <div class="f"><span>Display duration <span class="small muted">hours : minutes : seconds</span></span>${hmsInput('dur', w.duration)}<input type="hidden" id="duration" value="${w.duration}"></div>
       ${w.media && w.media.kind === 'video' ? `<label class="f">Video<select id="playToEnd"><option value="1" ${w.playToEnd ? 'selected' : ''}>Play until it finishes (${w.media.dur ? GBM.fmtHMS(w.media.dur) : 'auto'})</option><option value="0" ${!w.playToEnd ? 'selected' : ''}>Loop for the display duration</option></select></label>` : ''}
-      <label class="f"><span>Title and description on screen</span><select id="hideText"><option value="0" ${!(w.hideText || w.lowerThird === false) ? 'selected' : ''}>Show</option><option value="1" ${w.hideText || w.lowerThird === false ? 'selected' : ''}>Hide: the media fills the screen</option></select><span class="h">${GBM.mediaList(w).length ? 'Hiding works in every look (network, studio, minimal).' : 'Only applies when the announcement has an image, gallery or video.'}</span></label>
-      <label class="f"><span>Ticker</span><select id="tickerOn"><option value="1" ${w.ticker !== false ? 'selected' : ''}>Show</option><option value="0" ${w.ticker === false ? 'selected' : ''}>Hide during this item</option></select></label>
-      <label class="f"><span>Channel branding</span><select id="brandingOff"><option value="0" ${!w.brandingOff ? 'selected' : ''}>Show top bar</option><option value="1" ${w.brandingOff ? 'selected' : ''}>Hide top bar</option></select></label>
+      <label class="f" data-zone="text">${zl('Title and description on screen', 'text', 'Hide them to let an image, gallery or video fill the screen.')}<select id="hideText"><option value="0" ${!(w.hideText || w.lowerThird === false) ? 'selected' : ''}>Show</option><option value="1" ${w.hideText || w.lowerThird === false ? 'selected' : ''}>Hide: the media fills the screen</option></select><span class="h">${GBM.mediaList(w).length ? 'Hiding works in every look (network, studio, minimal).' : 'Only applies when the announcement has an image, gallery or video.'}</span></label>
+      <label class="f" data-zone="ticker">${zl('Ticker', 'ticker')}<select id="tickerOn"><option value="1" ${w.ticker !== false ? 'selected' : ''}>Show</option><option value="0" ${w.ticker === false ? 'selected' : ''}>Hide during this item</option></select></label>
+      <label class="f" data-zone="topbar">${zl('Channel branding', 'topbar')}<select id="brandingOff"><option value="0" ${!w.brandingOff ? 'selected' : ''}>Show top bar</option><option value="1" ${w.brandingOff ? 'selected' : ''}>Hide top bar</option></select></label>
       <label class="f">Minimum gap between repeats (minutes)<input type="number" id="minGapMin" min="0" value="${w.minGapMin || 0}"></label></div>
       <p class="small muted">Slot length including intro and transition: <b>${GBM.fmtDur(GBM.itemSeconds(w))}</b></p>`;
   },
   s5(w) {
-    return `<div class="form"><label class="f">Start (Doha)<input type="datetime-local" id="start" value="${toLocalInput(w.start)}"><span class="h">Leave empty to start immediately.</span></label>
+    return `<h3 class="wsec">When and where</h3><div class="form"><label class="f">Start (Doha)<input type="datetime-local" id="start" value="${toLocalInput(w.start)}"><span class="h">Leave empty to start immediately.</span></label>
       <label class="f">End (Doha)<input type="datetime-local" id="end" value="${toLocalInput(w.end)}"><span class="h">Expired items stop playing automatically, also offline.</span></label>
       <label class="f">Visibility<select id="visibility">${['internal', 'selected screens', 'public website', 'internal and public', 'social media export'].map(v => `<option ${w.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="h">New items default to internal. Public pages only ever show items marked public.</span></label>
       <div class="f wide">Target screens<div class="row" id="targets"><label class="chip"><input type="checkbox" value="all" ${w.targets.includes('all') ? 'checked' : ''}> All screens</label>${S.screens.map(s => `<label class="chip"><input type="checkbox" value="${s.id}" ${w.targets.includes(s.id) ? 'checked' : ''}> ${esc(s.name)}</label>`).join('')}</div></div>
@@ -385,13 +426,24 @@ V.create = {
   },
   after() {
     const self = this, w = ui.wiz;
-    $$('[data-step]').forEach(b => b.onclick = () => { self.read(); ui.step = +b.dataset.step; render(); });
-    $('#wBack').onclick = () => { self.read(); ui.step--; render(); };
-    if ($('#wNext')) $('#wNext').onclick = () => { self.read(); ui.step++; render(); };
+    $$('[data-step]').forEach(b => b.onclick = () => { self.read(); ui.step = +b.dataset.step; if (ui.step) ui.wzIntro = false; render(); });
+    const fr = $('.wzpv iframe');
+    if (fr) {
+      const send = () => { try { fr.contentWindow.postMessage({ t: 'gbm-wiz', a: JSON.parse(JSON.stringify(w)), intro: !!ui.wzIntro, concept: ui.pvc || 'network' }, location.origin); } catch (e) {} };
+      const hl = z => { try { fr.contentWindow.postMessage({ t: 'gbm-hl', z }, location.origin); } catch (e) {} };
+      fr.addEventListener('load', () => setTimeout(send, 400));
+      let tmr; const later = () => { clearTimeout(tmr); tmr = setTimeout(() => { self.read(); send(); const z = document.querySelector('.wzform [data-zone]:focus-within'); if (z) setTimeout(() => hl(z.dataset.zone), 900); }, 600); };
+      $('.wzform').addEventListener('input', later); $('.wzform').addEventListener('change', later);
+      $$('.wzform [data-zone]').forEach(el => { el.addEventListener('mouseenter', () => hl(el.dataset.zone)); el.addEventListener('mouseleave', () => hl(null)); el.addEventListener('focusin', () => hl(el.dataset.zone)); el.addEventListener('focusout', () => hl(null)); });
+      $$('[data-wzc]').forEach(b => b.onclick = () => { ui.pvc = b.dataset.wzc; $$('[data-wzc]').forEach(x => x.classList.toggle('on', x === b)); send(); });
+      $('#wzTeaser').onclick = () => { ui.wzIntro = !ui.wzIntro; $('#wzTeaser').textContent = ui.wzIntro ? '■ Skip the teaser' : '▶ Play with teaser'; self.read(); send(); };
+    }
+    $('#wBack').onclick = () => { self.read(); ui.step--; ui.wzIntro = !ui.step; render(); };
+    if ($('#wNext')) $('#wNext').onclick = () => { self.read(); ui.step++; ui.wzIntro = false; render(); scrollTo(0, 0); };
     $('#wCancel').onclick = () => { ui.wiz = null; go('list'); };
     $('#wDraft').onclick = () => { self.persist(byId(w.id) && w.status !== 'draft' ? null : 'draft'); commit('edit', `Saved “${w.title || 'Untitled'}”`); toast('Saved'); };
     $$('[data-type]').forEach(b => b.onclick = () => { const t = TYPES.find(x => x[0] === b.dataset.type); w.type = t[0] === 'partner' || t[0] === 'seasonal' ? 'text' : t[0] === 'breaking' ? 'text' : t[0]; w.category = t[3]; const it = C[w.category].intro; w.intro = { enabled: it !== 'none', template: it, duration: GBM.INTRO_DEFAULT_SEC[it] }; if (t[0] === 'breaking') w.priority = 'P1'; if (t[0] === 'seasonal') w.layout = 'fullscreen'; if (t[0] === 'birthday') { w.title = w.title || 'Happy Birthday'; w.description = w.description || 'Wishing you a wonderful birthday and a fantastic year ahead.'; w.person = w.person || { name: '', title: '', dept: '' }; w._playlists = myTimelines().filter(p => /hr|lounge|main/i.test(p.id + p.name)).map(p => p.id); }
-      if (t[0] === 'joiner') { w.title = w.title || 'Welcome to the GBM family'; w.end = new Date(Date.now() + 14 * 864e5).toISOString(); } if (t[0] === 'visitor') { w.title = 'GBM Qatar welcomes'; w.end = new Date(Date.now() + 864e5).toISOString(); } if (t[0] === 'countdown') w.countdownTo = w.countdownTo || new Date(Date.now() + 30 * 864e5).toISOString(); ui.step = 1; render(); });
+      if (t[0] === 'joiner') { w.title = w.title || 'Welcome to the GBM family'; w.end = new Date(Date.now() + 14 * 864e5).toISOString(); } if (t[0] === 'visitor') { w.title = 'GBM Qatar welcomes'; w.end = new Date(Date.now() + 864e5).toISOString(); } if (t[0] === 'countdown') w.countdownTo = w.countdownTo || new Date(Date.now() + 30 * 864e5).toISOString(); ui.wzType = t[0]; ui.wzIntro = true; render(); });
     const tb = $('#t_bg'); if (tb) tb.onchange = async () => { const f = tb.files[0]; if (!f) return; self.read(); if (!/^(image\/(png|jpeg|webp)|video\/(mp4|webm))$/.test(f.type)) return toast('Use a PNG, JPG, WebP, MP4 or WebM file'); if (f.size > 60 * 1048576) return toast('Keep teaser backgrounds under 60 MB'); const id = await GBM.mediaPut(f); w.intro.bg = { id, name: f.name, kind: f.type.startsWith('video') ? 'video' : 'image' }; toast('Teaser background added'); render(); };
     if ($('#t_bgrm')) $('#t_bgrm').onclick = e => { e.preventDefault(); self.read(); delete w.intro.bg; render(); };
     const bu = $('#bannerUp'); if (bu) bu.onchange = async () => { const f = bu.files[0]; if (!f) return; self.read(); w.banner = await GBM.mediaPut(f); toast('Title banner added'); render(); };
@@ -412,7 +464,7 @@ V.create = {
       if ($('#vol')) { const upd = () => { const mt = $('#vmute').checked; $('#vvv').textContent = mt || +$('#vol').value === 0 ? 'Muted' : $('#vol').value + '%'; }; $('#vol').oninput = () => { if (+$('#vol').value > 0) $('#vmute').checked = false; upd(); }; $('#vmute').onchange = upd; }
       if ($('#galSpeed')) $('#galSpeed').oninput = () => { w.galSpeed = +$('#galSpeed').value; $('#gsv').textContent = spdLabel(w.galSpeed); $('#gpass').textContent = galPassSecs(w); };
     }
-    if (ui.step === 6) {
+    if (ui.step === 3) {
       const pv = c => { self.persist(); GBM.save(S, 'edit'); $('#pvwrap').innerHTML = tv(`player.html?preview=${w.id}&embed&concept=${c || 'network'}&t=${Date.now()}`); };
       if (!byId(w.id)) { w.status = w.status || 'draft'; } pv();
       $('#pvRefresh').onclick = () => pv(); $$('[data-pvc]').forEach(b => b.onclick = () => pv(b.dataset.pvc));
@@ -1003,7 +1055,7 @@ V.media = {
       ${S.media.length ? `<div class="grid gal" style="margin-top:14px">${S.media.map(m => `<div><div id="mt-${m.id}" class="thumb" style="width:100%"></div><b class="small">${esc(m.name)}</b><div class="small muted">${m.kind} · ${m.w}×${m.h}${m.dur ? ' · ' + GBM.fmtDur(m.dur) : ''} · used by ${S.announcements.filter(a => a.media && a.media.id === m.id).length}</div></div>`).join('')}</div>` : '<div class="empty">No uploads yet. Upload a PNG or MP4 from Create Announcement, step 3.</div>'}
       <p class="small muted">Prototype storage is this browser (IndexedDB). Production stores media in Azure Blob Storage behind expiring signed URLs, with server-side transcoding (FFmpeg), checksums and malware scanning.</p></div>`;
   },
-  after() { $('#mNew').onclick = () => { go('create'); ui.step = 2; render(); }; S.media.forEach(async m => { const u = await GBM.mediaURL(m); const e = $('#mt-' + m.id); if (u && e) e.outerHTML = m.kind === 'video' ? `<video class="thumb" style="width:100%" src="${u}" muted controls></video>` : `<img class="thumb" style="width:100%;object-fit:contain" src="${u}" alt="">`; }); }
+  after() { $('#mNew').onclick = () => { go('create'); ui.step = 1; render(); }; S.media.forEach(async m => { const u = await GBM.mediaURL(m); const e = $('#mt-' + m.id); if (u && e) e.outerHTML = m.kind === 'video' ? `<video class="thumb" style="width:100%" src="${u}" muted controls></video>` : `<img class="thumb" style="width:100%;object-fit:contain" src="${u}" alt="">`; }); }
 };
 
 /* ----- categories ----- */
