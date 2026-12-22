@@ -496,6 +496,16 @@ export class Hub extends DurableObject {
       }
       return 'Your role cannot change announcements.';
     }
+    // timeline move/copy requests: anyone who may change content can ask; only approvers decide
+    if (!same(prev.tlRequests, next.tlRequests) && !can('content.approve')) {
+      const pr = new Map((prev.tlRequests || []).map(r => [r.id, r])), nr = new Map((next.tlRequests || []).map(r => [r.id, r]));
+      for (const id of new Set([...pr.keys(), ...nr.keys()])) {
+        const o = pr.get(id), n = nr.get(id); if (same(o, n)) continue;
+        if (!o) { if (n.status !== 'pending' || n.byId !== user.id) return 'Timeline changes are sent for approval.'; continue; }
+        if (!n) { if (o.status === 'pending' && o.byId !== user.id) return 'Only an approver can close someone else’s request.'; continue; }
+        return 'Only an approver can approve or reject a timeline change.';
+      }
+    }
     // timelines
     if (!same(prev.playlists, next.playlists) && !can('content.edit')) {
       const pp = new Map((prev.playlists || []).map(p => [p.id, p])), np = new Map((next.playlists || []).map(p => [p.id, p]));
@@ -512,7 +522,7 @@ export class Hub extends DurableObject {
       }
     }
     for (const k of new Set([...Object.keys(prev), ...Object.keys(next)])) {
-      if (['settings', 'override', 'screens', 'ticker', 'categories', 'announcements', 'playlists', 'media', 'audit', 'users', 'overrideHistory', 'version'].includes(k)) continue;
+      if (['settings', 'override', 'screens', 'ticker', 'categories', 'announcements', 'playlists', 'media', 'audit', 'users', 'overrideHistory', 'version', 'tlRequests'].includes(k)) continue;
       if (!same(prev[k], next[k]) && !can('content.edit') && !can('settings.manage')) return 'Your role cannot make that change.';
     }
     return null;

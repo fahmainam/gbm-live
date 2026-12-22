@@ -72,9 +72,54 @@ const fromLocalInput = v => v ? new Date(v + ':00+03:00').toISOString() : null;
 const tv = (src, h) => `<div class="tv" ${h ? `style="height:${h}"` : ''}><iframe src="${src}" title="Broadcast preview" allow="autoplay; fullscreen"></iframe></div>`;
 function playlistSecs(pl, eligibleOnly) { return pl.items.map(byId).filter(a => a && (!eligibleOnly || !GBM.whyNot(a, Date.now()))).reduce((t, a) => t + GBM.itemSeconds(a), 0); }
 
+/* ----- move or copy an announcement to another timeline, after approval ----- */
+const plName = id => (S.playlists.find(p => p.id === id) || { name: id }).name;
+const tlReqs = () => (S.tlRequests || []).filter(r => r.status === 'pending');
+function tlDesc(r, a) { return `${r.op === 'move' ? 'Move' : 'Copy'} “${(a && a.title) || 'an announcement'}” ${r.op === 'move' && r.from ? `from ${plName(r.from)} ` : ''}to ${r.to.map(plName).join(', ')}`; }
+function applyTl(r) {
+  const a = byId(r.annId); if (!a || a.deleted) return 'The announcement no longer exists.';
+  const add = p => { if (p.items.includes(a.id)) return; const ci = p.items.indexOf('close'); ci >= 0 ? p.items.splice(ci, 0, a.id) : p.items.push(a.id); };
+  r.to.forEach(id => { const p = S.playlists.find(x => x.id === id); if (p) add(p); });
+  if (r.op === 'move' && r.from && !r.to.includes(r.from)) { const p = S.playlists.find(x => x.id === r.from); if (p) p.items = p.items.filter(x => x !== a.id); }
+  return null;
+}
+function moveTlModal(a) {
+  const inTl = S.playlists.filter(p => p.items.includes(a.id)); const mine = myTimelines(); const ok = can('content.approve');
+  modal(`<h2>Move or copy to another timeline</h2><p class="small muted">“${esc(a.title || 'Untitled')}” is in ${inTl.length ? inTl.map(p => `<b>${esc(p.name)}</b>`).join(', ') : 'no timeline yet'}.</p>
+    <div class="form"><div class="f wide"><span>What to do</span><div class="row">
+      <label class="chip" style="display:inline-flex;align-items:center;gap:8px"><input type="radio" name="mvop" value="move" ${inTl.length ? 'checked' : 'disabled'}> Move: take it off one timeline and add it to another</label>
+      <label class="chip" style="display:inline-flex;align-items:center;gap:8px"><input type="radio" name="mvop" value="copy" ${inTl.length ? '' : 'checked'}> Copy: keep it where it is and also add it to another</label></div></div>
+      <label class="f" id="mvFromW">Move it off<select id="mvFrom">${inTl.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+      <div class="f wide"><span>Add it to</span><div class="row" id="mvTo">${mine.filter(p => !p.items.includes(a.id)).map(p => `<label class="chip"><input type="checkbox" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join('') || '<span class="small muted">It is already on every timeline you can use.</span>'}</div></div></div>
+    <p class="small muted">Copy adds the same announcement to the other timeline, so later edits show on both. To make an independent version, use Duplicate. ${ok ? 'You can approve this change yourself, so it applies straight away.' : 'A Broadcast Admin or Super Admin approves the change before the timelines change.'}${SERVER ? ' TVs play it once the timeline is published.' : ''}</p>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="mvGo">${ok ? 'Approve and apply' : 'Send for approval'}</button></div>`);
+  const sync = () => { const mv = (document.querySelector('[name=mvop]:checked') || {}).value === 'move'; $('#mvFromW').style.display = mv ? '' : 'none'; };
+  $$('[name=mvop]').forEach(r => r.onchange = sync); sync();
+  $('#mvGo').onclick = () => {
+    const op = document.querySelector('[name=mvop]:checked').value; const to = $$('#mvTo input:checked').map(i => i.value);
+    if (!to.length) return toast('Choose at least one timeline to add it to');
+    const u = me() || {}; const r = { id: GBM.uid('tlr'), annId: a.id, op, from: op === 'move' ? $('#mvFrom').value : null, to, by: u.name || u.username || '', byId: u.id || '', at: new Date().toISOString(), status: 'pending' };
+    S.tlRequests = (S.tlRequests || []).filter(x => x.status === 'pending' || Date.now() - Date.parse(x.decidedAt || x.at) < 30 * 864e5);
+    if (ok) { const err = applyTl(r); if (err) return toast(err); Object.assign(r, { status: 'approved', decidedBy: r.by, decidedAt: r.at }); S.tlRequests.push(r); closeModal(); commit('edit', `${tlDesc(r, a)} (approved by ${r.by})`); return toast(op === 'move' ? 'Moved' + (SERVER ? '. Publish the timelines so TVs play it.' : '') : 'Copied' + (SERVER ? '. Publish the timeline so TVs play it.' : '')); }
+    S.tlRequests.push(r); closeModal(); commit('edit', `Asked to ${tlDesc(r, a).replace(/^./, c => c.toLowerCase())}`); toast('Sent for approval. The timelines change once it is approved.');
+  };
+}
+function decideTl(id, how) {
+  const r = (S.tlRequests || []).find(x => x.id === id); if (!r || r.status !== 'pending') return; const a = byId(r.annId); const u = me() || {};
+  if (how === 'cancel') { S.tlRequests = S.tlRequests.filter(x => x !== r); commit('edit', `Cancelled the request to ${tlDesc(r, a).replace(/^./, c => c.toLowerCase())}`); return toast('Request cancelled'); }
+  if (how === 'ok') { const err = applyTl(r); if (err) { r.status = 'rejected'; r.note = err; commit('edit', 'Closed a timeline request: ' + err); return toast(err); } }
+  Object.assign(r, { status: how === 'ok' ? 'approved' : 'rejected', decidedBy: u.name || u.username || '', decidedAt: new Date().toISOString() });
+  commit('edit', `${how === 'ok' ? 'Approved' : 'Rejected'}: ${tlDesc(r, a)}`);
+  toast(how === 'ok' ? 'Approved and applied' + (SERVER ? '. Publish the timeline so TVs play it.' : '') : 'Rejected. The timelines stay as they were.');
+}
+function tlReqPanel() {
+  const L = tlReqs(); if (!L.length) return ''; const ok = can('content.approve'); const u = me() || {};
+  return `<div class="card" style="margin-bottom:12px;box-shadow:0 0 0 1px var(--amber, #F2A900)"><h2 style="margin-top:0">Timeline changes waiting for approval (${L.length})</h2><table class="small">${L.map(r => `<tr><td>${esc(tlDesc(r, byId(r.annId)))}<div class="muted">Asked by ${esc(r.by || 'someone')} · ${fmtDT(r.at)}</div></td><td style="text-align:right;white-space:nowrap">${ok ? `<button class="btn sm" data-tlr="ok" data-id="${r.id}">Approve</button> <button class="btn sm ghost" data-tlr="no" data-id="${r.id}">Reject</button>` : r.byId === u.id ? `<button class="btn sm ghost" data-tlr="cancel" data-id="${r.id}">Cancel request</button>` : '<span class="muted">Waiting for an approver</span>'}</td></tr>`).join('')}</table></div>`;
+}
+
 /* ---------- shell ---------- */
 function renderNav() {
-  const pend = S.announcements.filter(a => a.status === 'pending' && !a.deleted).length;
+  const pend = S.announcements.filter(a => a.status === 'pending' && !a.deleted).length + tlReqs().length;
   $('#nav').innerHTML = `<div class="logo"><div><img src="logo.svg" alt="GBM">LIVE<small>Broadcast control · prototype</small></div></div>` + NAV.map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([id, l, ic, soon]) =>
     `<button data-go="${id}" class="${view === id ? 'on' : ''}" ${soon ? 'disabled title="Planned for Phase 3"' : !canView(id) ? 'disabled title="Your role cannot open this page"' : ''}><svg viewBox="0 0 24 24">${ICON[ic]}</svg>${l}${id === 'approvals' && pend ? `<span class="b">${pend}</span>` : ''}${soon ? '<span class="soon">Phase 3</span>' : ''}</button>`).join('')).join('');
 }
@@ -204,10 +249,11 @@ V.list = {
     <div class="steps">${F.map(([k, l]) => `<button data-f="${k}" class="${ui.filter === k ? 'on' : ''}">${l} (${base.filter(a => { const o = ui.filter; ui.filter = k; const r = match(a); ui.filter = o; return r; }).length})</button>`).join('')}</div>
     ${selPl ? `<div style="margin-bottom:12px">${publishCard(selPl)}</div>` : ''}
     <p class="small ${selPl ? '' : 'muted'}" style="margin:0 0 10px">${selPl ? (canDrag ? `Listed in play order for <b>${esc(selPl.name)}</b>, start to end. <b>Drag a row by ⠿</b> (or use ↑ ↓) to change the order. It saves at once; then press <b>Publish this order</b> so TVs play it.` : `Listed in play order for <b>${esc(selPl.name)}</b>, start to end.`) : 'Listed in play order: General from start to end, then the next timeline. To change the order by drag and drop, pick one timeline under Broadcast timeline.'}</p>
+    ${tlReqPanel()}
     <div class="card scroll"><table class="stack lst"><thead><tr>${selPl ? '<th style="width:74px">Order</th>' : ''}<th></th><th>Announcement</th><th>Timelines</th><th>Category</th><th>Status</th><th>Schedule (Doha)</th><th>Visibility</th><th style="text-align:right">Actions</th></tr></thead><tbody>
     ${rows.map(a => { const mv = mvd && mvd[a.id]; return `<tr class="${mv ? (mv.main ? 'moved' : 'shifted') : ''}" ${canDrag && selPl.items.includes(a.id) ? `draggable="true" data-drag="${a.id}"` : ''}>${selPl ? `<td class="ord">${canDrag ? `<span class="dh" title="Drag to change the order" aria-hidden="true">⠿</span>` : ''}<b>${playN[selPl.id][a.id] ? playN[selPl.id][a.id] : '–'}</b>${mv ? `<span class="mvb ${mv.d < 0 ? 'up' : 'dn'}${mv.main ? '' : ' sm'}" title="Moved ${mv.d < 0 ? 'up' : 'down'} ${Math.abs(mv.d)} place${Math.abs(mv.d) === 1 ? '' : 's'}">${mv.d < 0 ? '▲' : '▼'}${mv.main ? ' ' + Math.abs(mv.d) : ''}</span>` : ''}${canDrag ? `<span class="ud"><button class="btn sm ghost" data-lmv="-1" data-id="${a.id}" aria-label="Move ${esc(a.title)} up">↑</button><button class="btn sm ghost" data-lmv="1" data-id="${a.id}" aria-label="Move ${esc(a.title)} down">↓</button></span>` : ''}</td>` : ''}<td><span class="sw" style="background:${C[a.category].color};box-shadow:inset -4px 0 0 ${C[a.category].accent}"></span></td>
       <td class="ttl"><b>${esc(a.title)}</b><div class="small muted">${esc(a.subtitle)}</div>${a.titleAr ? `<div class="small ar" dir="rtl" style="text-align:left">${esc(a.titleAr)}</div>` : ''}</td>
-      <td class="small">${tlOf(a).length ? tlOf(a).map(p => { const n = playN[p.id][a.id]; const w = n ? '' : GBM.whyNot(a, Date.now()); return `<span class="chip ${n ? 'ok' : ''}" style="margin:0 4px 4px 0;display:inline-block" title="${n ? `Plays ${n} of ${Object.keys(playN[p.id]).length} on ${esc(p.name)}` : `In ${esc(p.name)} but not playing: ${esc(w || '')}`}">${esc(p.name)} · ${n ? '▶ ' + n : 'skipped'}</span>`; }).join('') : '<span class="muted">Not in any timeline</span>'}</td>
+      <td class="small">${tlOf(a).length ? tlOf(a).map(p => { const n = playN[p.id][a.id]; const w = n ? '' : GBM.whyNot(a, Date.now()); return `<span class="chip ${n ? 'ok' : ''}" style="margin:0 4px 4px 0;display:inline-block" title="${n ? `Plays ${n} of ${Object.keys(playN[p.id]).length} on ${esc(p.name)}` : `In ${esc(p.name)} but not playing: ${esc(w || '')}`}">${esc(p.name)} · ${n ? '▶ ' + n : 'skipped'}</span>`; }).join('') : '<span class="muted">Not in any timeline</span>'}${tlReqs().filter(r => r.annId === a.id).map(r => `<span class="chip warn" style="margin:0 4px 4px 0;display:inline-block" title="Waiting for approval">${r.op === 'move' ? 'Move' : 'Copy'} → ${esc(r.to.map(plName).join(', '))} · waiting</span>`).join('')}</td>
       <td class="small">${esc(C[a.category].name)}<div class="muted">${a.priority} · ${GBM.fmtDur(GBM.itemSeconds(a))}</div></td><td>${chip(statusOf(a))}</td>
       <td class="small">${a.start ? 'From ' + fmtDT(a.start) : 'Now'}<div class="muted">${a.end ? 'Until ' + fmtDT(a.end) : 'No expiry'}</div></td><td class="small">${esc(a.visibility)}</td>
       <td style="text-align:right"><div class="row" style="justify-content:flex-end;gap:6px">
@@ -219,12 +265,14 @@ V.list = {
         <button class="btn sm ghost" data-a="edit" data-id="${a.id}">Edit</button>
         <button class="btn sm ghost" data-a="hide" data-id="${a.id}">${a.hidden ? 'Unhide' : 'Hide'}</button>
         <button class="btn sm ghost" data-a="dup" data-id="${a.id}">Duplicate</button>
+        <button class="btn sm ghost" data-a="mvtl" data-id="${a.id}">Move to timeline</button>
         <button class="btn sm ghost" data-a="del" data-id="${a.id}" style="color:var(--red)">Delete</button>`}
       </div>${a.reviewNote ? `<div class="small muted">Reviewer: ${esc(a.reviewNote)}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="${canDrag ? 9 : 8}"><div class="empty">No announcements in this view.</div></td></tr>'}
     </tbody></table></div>`;
   },
   after() {
     $$('[data-f]').forEach(b => b.onclick = () => { ui.filter = b.dataset.f; render(); });
+    $$('[data-tlr]').forEach(b => b.onclick = () => decideTl(b.dataset.id, b.dataset.tlr));
     if ($('#lTl')) $('#lTl').onchange = e => { ui.tlf = e.target.value; render(); };
     if ($('#lCat')) $('#lCat').onchange = e => { ui.catf = e.target.value; render(); };
     if ($('#lClr')) $('#lClr').onclick = () => { ui.tlf = 'any'; ui.catf = 'any'; render(); };
@@ -258,6 +306,7 @@ V.list = {
       if (act === 'submit') { a.status = 'pending'; commit('edit', `Submitted “${a.title}” for approval`); return toast('Submitted for approval'); }
       if (act === 'verify') { a.verified = true; commit('edit', `Verified source for “${a.title}”`); return toast('Source marked verified'); }
       if (act === 'reject') { modal(`<h2>Reject “${esc(a.title)}”</h2><label class="f">Reason for the editor<textarea id="rj"></textarea></label><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-close>Cancel</button><button class="btn red" id="rjGo">Reject</button></div>`); $('#rjGo').onclick = () => { a.status = 'draft'; a.reviewNote = $('#rj').value || 'Rejected'; closeModal(); commit('edit', `Rejected “${a.title}”`); toast('Returned to the editor'); }; return; }
+      if (act === 'mvtl') return moveTlModal(a);
       if (act === 'dup') { const c = JSON.parse(JSON.stringify(a)); c.id = GBM.uid('ann'); c.title += ' (copy)'; c.status = 'draft'; c.createdAt = new Date().toISOString(); S.announcements.push(c); commit('edit', `Duplicated “${a.title}”`); return toast('Duplicated as draft'); }
     });
   }
@@ -1254,7 +1303,7 @@ const permList = role => { const ps = A.permsFor(role, S.settings); return `<ul 
 function noAccess(v) { return `<div class="card"><div class="empty"><h2>Your role can't open ${esc(TITLES[v] || 'this page')}</h2><p class="muted">You are signed in as ${esc(roleName(me().role))}. Ask a Super Admin if you need more access.</p><button class="btn" data-go="dashboard">Back to dashboard</button></div></div>`; }
 $('#view').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b && b.closest('#view')) go(b.dataset.go); });
 // Disable actions the signed-in role may not take. The server enforces the same rules.
-const ACTION_PERM = { approve: 'content.approve', reject: 'content.approve', verify: 'content.approve', edit: 'item', dup: 'item', submit: 'item', hide: 'item', del: 'content.delete', restore: 'content.delete' };
+const ACTION_PERM = { approve: 'content.approve', reject: 'content.approve', verify: 'content.approve', edit: 'item', dup: 'item', mvtl: 'item', submit: 'item', hide: 'item', del: 'content.delete', restore: 'content.delete' };
 function guard() {
   if (!me()) return;
   $$('[data-a]').forEach(b => { const p = ACTION_PERM[b.dataset.a]; if (!p) return; const ok = p === 'item' ? canEditAnn(byId(b.dataset.id)) : can(p); if (!ok) { b.disabled = true; b.title = 'Your role cannot do this'; b.classList.add('nope'); } });
