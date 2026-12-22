@@ -1135,7 +1135,8 @@ async function signOut() {
 function hideLogin() { const el = $('#login'); if (el) el.style.display = 'none'; document.body.classList.remove('locked'); }
 function renderMe() {
   const u = me(); if (!u) return;
-  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span></button>${SERVER && can('users.manage') ? '<a class="btn sm ghost" href="/about" target="_blank" rel="noopener" title="Security status and hosting cost report">About the app</a>' : ''}<button class="btn sm ghost meout" id="meQuick" title="Sign out of ${esc(u.name)}">Sign out</button>`;
+  const showAbout = SERVER && can('users.manage');
+  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account settings"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span><span class="chev" aria-hidden="true">⚙</span></button><div class="meact ${showAbout ? '' : 'one'}">${showAbout ? '<a class="sbtn" href="/about" target="_blank" rel="noopener" title="Security status and hosting cost report"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>About the app</a>' : ''}<button class="sbtn out meout" id="meQuick" title="Sign out of ${esc(u.name)}"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Sign out</button></div>`;
   $('#meQuick').onclick = signOut;
   $('#meBtn').onclick = () => {
     modal(`<h2>${esc(u.name)}</h2><p class="muted">${esc(u.username ? 'Username: ' + u.username : '')}</p><p><span class="chip ok">${esc(roleName(u.role))}</span></p><p>${esc((A.ROLES[u.role] || {}).desc || '')}</p>${permList(u.role)}
