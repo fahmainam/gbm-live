@@ -80,6 +80,11 @@ body.cursor{cursor:default}
 .comp .ar{margin-top:20px;font-size:56px;font-weight:600;direction:rtl;text-align:left}
 .comp.center{align-items:center;text-align:center}
 .comp.center .ar{text-align:center}
+.comp .rule{opacity:1;display:block;width:420px;max-width:40%;height:5px;border-radius:3px;background:rgba(109,189,79,.9);margin:34px 0 4px;transform-origin:left;animation:ruleIn .8s .6s cubic-bezier(.2,.8,.2,1) both}
+[dir=rtl] .comp .rule,.comp[dir=rtl] .rule{transform-origin:right}.comp.center .rule{margin-left:auto;margin-right:auto;transform-origin:center}
+.comp .rule+.ar{margin-top:26px}
+.c-studio .comp .rule,.c-minimal .comp .rule{width:300px;margin-top:26px}
+@keyframes ruleIn{from{transform:scaleX(0)}to{transform:none}}
 .in>*{opacity:0;transform:translateY(30px);animation:up .9s cubic-bezier(.2,.8,.2,1) forwards}
 .in>*:nth-child(2){animation-delay:.15s}.in>*:nth-child(3){animation-delay:.3s}.in>*:nth-child(4){animation-delay:.45s}.in>*:nth-child(5){animation-delay:.6s}
 @keyframes up{to{opacity:1;transform:none}}

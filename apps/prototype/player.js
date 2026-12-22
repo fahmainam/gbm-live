@@ -98,7 +98,8 @@
     }
     if (a.type === 'visitor') return `<div class="comp center in"><div class="kick">${esc(a.title)}</div><h2>${esc((a.subtitle || '').split('·')[0])}</h2><h3>${esc((a.subtitle || '').split('·')[1] || '')}</h3><h3>${esc(a.description || '')}</h3></div>`;
     const center = a.layout === 'fullscreen';
-    return `<div class="comp ${center ? 'center' : ''} in" dir="${dir}"><div class="kick">${esc(L === 'ar' ? cat.ar : cat.name)}</div><h2>${esc(T(a, 'title'))}</h2><h3>${esc(T(a, 'subtitle'))}</h3>${arLine}</div>`;
+    const rule = sceneFor(a) === 'executive' ? '<i class="rule" aria-hidden="true"></i>' : '';
+    return `<div class="comp ${center ? 'center' : ''} in" dir="${dir}"><div class="kick">${esc(L === 'ar' ? cat.ar : cat.name)}</div><h2>${esc(T(a, 'title'))}</h2>${T(a, 'subtitle') ? `<h3>${esc(T(a, 'subtitle'))}</h3>` : ''}${rule}${arLine}</div>`;
   }
 
   const EMB = {

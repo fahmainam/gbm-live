@@ -139,11 +139,11 @@
       ctx.restore();
     }
   }
-  function curves(ctx, t, a) {
+  function curves(ctx, t, a, low) {
     const p = ease(t / 1.6);
     [['rgba(109,189,79,A)', 0], ['rgba(14,77,146,A)', 40], ['rgba(63,193,224,A)', 80]].forEach(([c, o], i) => {
       ctx.strokeStyle = c.replace('A', (a * .8).toFixed(3)); ctx.lineWidth = 6 - i * 1.5; ctx.beginPath();
-      const L = W * p; for (let x = 0; x <= L; x += 12) { const y = H * .78 - o + Math.sin(x * .0025 + t * .8 + i) * 50 - x * .12; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+      const L = W * p; for (let x = 0; x <= L; x += 12) { const y = low ? H * .93 - o * .6 + Math.sin(x * .0025 + t * .8 + i) * 26 - x * .035 : H * .78 - o + Math.sin(x * .0025 + t * .8 + i) * 50 - x * .12; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
       ctx.stroke();
     });
   }
@@ -201,17 +201,18 @@
       if (d && d.scene) crescent(ctx, W * .84, H * .62, 120, '#E8C766', 1); else crescent(ctx, W * .5, H * .3, 110, '#E8C766', ease((t - .6) / 1));
       for (let i = 0; i < 7; i++) { const x = W * (.12 + i * .127), y = H * .1 + Math.sin(t * 1.5 + i) * 8 + (i % 2) * 40; const a = ease((t - i * .12) / .8); const g = ctx.createRadialGradient(x, y + 120, 2, x, y + 120, 70); g.addColorStop(0, `rgba(255,214,120,${.8 * a})`); g.addColorStop(1, 'rgba(255,214,120,0)'); ctx.fillStyle = g; ctx.fillRect(x - 70, y + 50, 140, 140); ctx.strokeStyle = `rgba(201,162,39,${.6 * a})`; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, y + 80); ctx.stroke(); }
     },
-    executive(ctx, t, T) {
+    executive(ctx, t, T, d) {
       const z = 1 + t / T * .06; ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2, -H / 2);
       bg(ctx, '#23324F', '#070D1C', W * .7, H * .4);
       const r = rng(3); for (let i = 0; i < 40; i++) { const x = r() * W, y = r() * H, R = 20 + r() * 70; const g = ctx.createRadialGradient(x, y, 0, x, y, R); g.addColorStop(0, `rgba(201,209,219,${.08 + r() * .06})`); g.addColorStop(1, 'rgba(201,209,219,0)'); ctx.fillStyle = g; ctx.fillRect(x - R, y - R, R * 2, R * 2); }
       ctx.fillStyle = 'rgba(201,209,219,.08)'; for (let i = 0; i < 12; i++) ctx.fillRect(W * .55 + i * 70, 0, 2, H);
       ctx.restore();
-      ctx.fillStyle = 'rgba(109,189,79,.9)'; ctx.fillRect(W * .08, H * .62, 420 * ease((t - .6) / .8), 5);
+      // behind live content the accent rule is laid out with the text (player.css .comp .rule), so it never crosses a line
+      if (!(d && d.scene)) { ctx.fillStyle = 'rgba(109,189,79,.9)'; ctx.fillRect(W * .08, H * .62, 420 * ease((t - .6) / .8), 5); }
     },
-    minimal(ctx, t, T) {
+    minimal(ctx, t, T, d) {
       ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
-      curves(ctx, t, 1);
+      curves(ctx, t, 1, d && d.scene); // behind live content the waves stay low, clear of names and titles
     },
     // Birthday: deep blue with slowly rising balloons and drifting confetti. Gentle motion, no flashing.
     birthday(ctx, t, T, o) {
