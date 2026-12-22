@@ -74,8 +74,9 @@
     if (a.bgDesign && GBM.BG_DESIGNS[a.bgDesign]) return a.bgDesign;
     if (c === 'birthday') return 'birthday';
     if (c === 'nationalday') return 'national'; if (c === 'eid') return 'eid'; if (c === 'ramadan') return 'ramadan'; if (c === 'breaking') return 'breaking';
+    if (c === 'management' && execMode(a)) return execLight(a) ? 'execlight' : 'executive';
     if (light) return 'minimal';
-    if (c === 'technology' || c === 'partner' || c === 'cyber') return 'tech'; if (c === 'management') return 'executive';
+    if (c === 'technology' || c === 'partner' || c === 'cyber') return 'tech'; if (c === 'management') return execLight(a) ? 'execlight' : 'executive';
     if (c === 'government' || c === 'safety') return 'network';
     return 'brand';
   }
@@ -86,13 +87,26 @@
   }
   const isMsg = a => a.category === 'management';
   const bannerHTML = a => isMsg(a) && a.banner ? `<div class="mbanner"><img data-banner="${esc(a.banner)}" alt=""></div>` : '';
-  const msgHTML = a => a.description && a.type !== 'joiner' ? `<div class="mscroll"><div class="mtrack">${esc(a.description)}</div></div>` : '';
+  const mdir = a => a.msgDir === 'rtl' ? 'dir="rtl" class="mtrack"' : a.msgDir === 'ltr' ? 'dir="ltr" class="mtrack"' : 'class="mtrack bidi"';
+  const msgHTML = (a, cls) => a.description && a.type !== 'joiner' ? `<div class="mscroll ${cls || ''}"><div ${mdir(a)}>${esc(a.description)}</div></div>` : '';
+  // Message from Management: label, headline, name and title on the left, large portrait on the right
+  const execMode = a => isMsg(a) && !textHidden(a) && a.layout !== 'fullscreen' && (!GBM.mediaList(a).length || bgMode(a));
+  const execLight = a => execMode(a) && !bgMode(a) && a.execTheme !== 'dark';
+  function execHTML(a) {
+    const cat = GBM.CATEGORIES[a.category] || GBM.CATEGORIES.corporate; const L = lang(); const p = a.person || {};
+    const ar = L !== 'ar' ? [a.titleAr, a.subtitleAr].filter(Boolean).map((t, i) => `<div class="ex-ar ${i ? 'ar2' : ''}" dir="rtl">${esc(t)}</div>`).join('') : '';
+    return `<div class="comp exec ${p.photoId ? 'hasph' : ''} in" dir="${L === 'ar' ? 'rtl' : 'ltr'}"><div class="ex-l">${bannerHTML(a)}${a.hideCat ? '' : `<div class="ex-tag">${esc(L === 'ar' ? cat.ar : cat.name)}</div>`}
+      <h2 dir="auto">${esc(T(a, 'title'))}</h2>${T(a, 'subtitle') ? `<h3 dir="auto">${esc(T(a, 'subtitle'))}</h3>` : ''}${ar}
+      ${p.name ? `<div class="ex-sig">${p.title ? `<span dir="auto">${esc(p.title)}</span><i></i>` : ''}<b dir="auto">${esc(p.name)}</b></div>` : ''}${msgHTML(a, 'ex-msg')}</div>
+      ${p.photoId ? `<div class="ex-photo"><img data-exphoto="${esc(p.photoId)}" alt=""></div>` : ''}</div>`;
+  }
   const bgMode = a => a.mediaMode === 'bg' && GBM.mediaList(a).length > 0;
   // Arabic lines for bilingual screens: headline and/or subtitle, whichever were filled in
   const arLines = (a, cls) => [a.titleAr ? `<div class="${cls}">${esc(a.titleAr)}</div>` : '', a.subtitleAr ? `<div class="${cls} ar2">${esc(a.subtitleAr)}</div>` : ''].join('');
   // long messages scroll up slowly: a pause to read the start, then up to the last line, timed to fit the announcement
   async function msgFx(a) {
     const $$ = s => [...document.querySelectorAll(s)];
+    await Promise.all($$('img[data-exphoto]').map(async im => { const u = await GBM.mediaURL(im.dataset.exphoto); if (!u) return im.parentNode.remove(); im.src = u; }));
     await Promise.all($$('img[data-banner]').map(async im => { const u = await GBM.mediaURL(im.dataset.banner); if (!u) return im.parentNode.remove(); im.src = u; await new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 3000); }); }));
     try { await document.fonts.ready; } catch (e) {}
     $$('.mscroll').forEach(box => { const tr = box.firstElementChild; if (!box.offsetParent) return; const over = tr.offsetHeight - box.clientHeight; box.classList.toggle('long', over > 4); if (over <= 4) return;
@@ -115,6 +129,7 @@
       return `<div class="comp in" dir="${dir}"><div class="kick">${esc(L === 'ar' ? cat.ar : cat.name)}</div><h2>${esc(T(a, 'title'))}</h2><h3>${esc(T(a, 'subtitle'))}</h3><div class="countdown" data-to="${esc(a.countdownTo || '')}">${countdownHTML(a.countdownTo)}</div></div>`;
     }
     if (a.type === 'visitor') return `<div class="comp center in"><div class="kick">${esc(a.title)}</div><h2>${esc((a.subtitle || '').split('·')[0])}</h2><h3>${esc((a.subtitle || '').split('·')[1] || '')}</h3><h3>${esc(a.description || '')}</h3></div>`;
+    if (execMode(a)) return execHTML(a);
     const center = a.layout === 'fullscreen';
     const rule = sceneFor(a) === 'executive' ? '<i class="rule" aria-hidden="true"></i>' : '';
     return `<div class="comp ${center ? 'center' : ''} ${isMsg(a) && a.description && !center ? 'msg' : ''} in" dir="${dir}"><div class="mhead">${bannerHTML(a)}<div class="kick">${esc(L === 'ar' ? cat.ar : cat.name)}</div><h2>${esc(T(a, 'title'))}</h2>${T(a, 'subtitle') ? `<h3>${esc(T(a, 'subtitle'))}</h3>` : ''}${rule}${arLine}</div>${msgHTML(a)}</div>`;
@@ -138,7 +153,7 @@
 
   // Title and description can be hidden when the item has media; the media then gets the whole screen.
   function textHidden(a) { return (a.hideText || a.lowerThird === false) && GBM.mediaList(a).length > 0; }
-  function layoutClasses(a) { document.body.classList.toggle('full', a.layout === 'fullscreen'); document.body.classList.toggle('notext', textHidden(a)); }
+  function layoutClasses(a) { document.body.classList.toggle('full', a.layout === 'fullscreen' || execMode(a)); document.body.classList.toggle('exec', execMode(a)); document.body.classList.toggle('exec-light', execLight(a)); document.body.classList.toggle('notext', textHidden(a)); }
   // Several images: up to 3 side by side; more than 3 scroll right to left in a loop.
   const GAL_PXS = 37; // default scroll speed in pixels per second (1920-wide stage)
   async function renderGallery(v, urls, speed) {
@@ -194,7 +209,7 @@
     // Branded generated composition (no media, or media failed — never show a broken frame)
     stopScene = GBMIntro.scene(v, sceneFor(a), null, a.palette || null);
     const wrap = document.createElement('div'); wrap.innerHTML = compHTML(a); const comp = wrap.firstElementChild;
-    const showComp = a.layout === 'fullscreen' || concept() === 'network' || ['ident', 'joiner', 'countdown', 'visitor'].includes(a.type);
+    const showComp = a.layout === 'fullscreen' || execMode(a) || concept() === 'network' || ['ident', 'joiner', 'countdown', 'visitor'].includes(a.type);
     if (showComp) v.appendChild(comp);
     else v.insertAdjacentHTML('beforeend', emblemHTML(a));
     const ph = v.querySelector('.portrait') || v.querySelector('.em-ring[data-photo="1"]');
@@ -389,7 +404,7 @@
   });
 
   /* ---------- editor live preview: draft updates + "where does this show" highlights ---------- */
-  const HL = { topbar: '#top', ticker: '#ticker', cat: '#catchip, .comp .kick, #panel .p-cat, #l3 .l3-cat', title: '.comp h2, #panel h1, #l3 h1', subtitle: '.comp h3, #panel > p, #l3 p', ar: '.comp .ar, #panel .p-ar', desc: '.mscroll, #panel > p:nth-of-type(2), .comp .msg', media: '#visual .media-fit, #visual .gal, #visual > img, #visual > video', banner: '.mbanner', photo: '.portrait, .em-ring', qr: '#l3 .qr, #panel .p-qr', meta: '#l3 .meta, #panel .p-meta', text: '.comp, #panel, #l3', countdown: '.countdown', name: '.comp.joiner h2, .em-name' };
+  const HL = { topbar: '#top', ticker: '#ticker', cat: '#catchip, .comp .kick, .ex-tag, #panel .p-cat, #l3 .l3-cat', title: '.comp h2, #panel h1, #l3 h1', subtitle: '.comp h3, #panel > p, #l3 p', ar: '.comp .ar, .ex-ar, #panel .p-ar', desc: '.mscroll, #panel > p:nth-of-type(2), .comp .msg', media: '#visual .media-fit, #visual .gal, #visual > img, #visual > video', banner: '.mbanner', photo: '.portrait, .em-ring, .ex-photo', qr: '#l3 .qr, #panel .p-qr', meta: '#l3 .meta, #panel .p-meta', text: '.comp, #panel, #l3', countdown: '.countdown', name: '.comp.joiner h2, .em-name, .ex-sig' };
   function highlight(z) {
     document.querySelectorAll('.wz-hl').forEach(e => e.classList.remove('wz-hl'));
     if (!z || !HL[z]) return;

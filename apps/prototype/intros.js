@@ -271,6 +271,16 @@
       // behind live content the accent rule is laid out with the text (player.css .comp .rule), so it never crosses a line
       if (!(d && d.scene)) { ctx.fillStyle = 'rgba(109,189,79,.9)'; ctx.fillRect(W * .08, H * .62, 420 * ease((t - .6) / .8), 5); }
     },
+    // bright office: daylight through tall windows, soft and quiet behind dark text
+    execlight(ctx, t, T, d) {
+      const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#FFFFFF'); g.addColorStop(.6, '#F1F4F8'); g.addColorStop(1, '#E3E9F1'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      const drift = Math.sin(t * .15) * 30;
+      for (let i = 0; i < 7; i++) { const x = W * .3 + i * 210 + drift; const lg = ctx.createLinearGradient(x, 0, x + 170, 0); lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(.5, 'rgba(255,255,255,.85)'); lg.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = lg; ctx.fillRect(x, 0, 170, H * .62); ctx.fillStyle = 'rgba(160,175,195,.18)'; ctx.fillRect(x + 168, 0, 6, H * .62); }
+      for (let k = 0; k < 9; k++) { ctx.fillStyle = 'rgba(160,175,195,.07)'; ctx.fillRect(W * .3, 40 + k * 70, W * .7, 3); }
+      ctx.fillStyle = 'rgba(150,165,185,.25)'; ctx.fillRect(0, H * .62, W, 4);
+      const fl = ctx.createLinearGradient(0, H * .62, 0, H); fl.addColorStop(0, 'rgba(232,237,244,.9)'); fl.addColorStop(1, 'rgba(214,222,233,1)'); ctx.fillStyle = fl; ctx.fillRect(0, H * .62 + 4, W, H);
+      const v = ctx.createRadialGradient(W * .3, H * .45, 100, W * .3, H * .45, W * .55); v.addColorStop(0, 'rgba(255,255,255,.75)'); v.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+    },
     minimal(ctx, t, T, d) {
       ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
       curves(ctx, t, 1, d && d.scene); // behind live content the waves stay low, clear of names and titles
