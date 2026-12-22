@@ -310,7 +310,18 @@ function typeThumb(k, cat) {
   }[k] || '';
   return `<svg viewBox="0 0 160 90" class="tthumb" aria-hidden="true"><rect width="160" height="90" rx="6" fill="${c}"/><rect width="160" height="7" fill="rgba(0,0,0,.25)"/><rect y="84" width="160" height="6" fill="rgba(255,255,255,.18)"/>${art}</svg>`;
 }
-const TYPES = [['text', 'Text announcement', 'Headline on branded motion background', 'corporate'], ['image', 'Image announcement', 'PNG, JPG, WebP or SVG', 'corporate'], ['video', 'Video announcement', 'MP4, MOV or WebM', 'corporate'], ['joiner', 'New joiner', 'Photo + details → animated welcome', 'joiner'], ['birthday', 'Employee birthday', 'Photo + birthday → wishes from GBM', 'birthday'], ['executive', 'Message from Management', 'Leadership message, portrait, optional title banner', 'management'], ['breaking', 'Breaking news', 'Red treatment, P1 priority', 'breaking'], ['partner', 'Partner news', 'Co-branded technology story', 'partner'], ['countdown', 'Event countdown', 'Live days / hours / minutes', 'events'], ['seasonal', 'Seasonal greeting', 'National Day, Ramadan, Eid', 'nationalday'], ['visitor', 'Visitor welcome', 'Reception guest screen', 'visitor']];
+const TYPES = [['text', 'Text announcement', 'Headline on branded motion background', 'corporate'], ['image', 'Image announcement', 'PNG, JPG, WebP or SVG', 'corporate'], ['video', 'Video announcement', 'MP4, MOV or WebM', 'corporate'], ['joiner', 'New joiner', 'Photo + details → animated welcome', 'joiner'], ['birthday', 'Employee birthday', 'Photo + birthday → wishes from GBM', 'birthday'], ['executive', 'Message from Management', 'Leadership message, portrait, optional title banner', 'management'], ['breaking', 'Breaking news', 'Red treatment, P1 priority', 'breaking'], ['partner', 'Partner news', 'Co-branded technology story', 'partner'], ['countdown', 'Event countdown', 'Live days / hours / minutes', 'events'], ['seasonal', 'Seasonal greeting', 'Ramadan, Eid, National Day', 'ramadan'], ['visitor', 'Visitor welcome', 'Reception guest screen', 'visitor']];
+// Animated background when there is no picture or video: a design, and for the seasonal ones three colours
+const PAL_PRESETS = [['Midnight & gold', '#2A2366', '#070A24', '#F2C14E'], ['Emerald & gold', '#0F5C57', '#03201F', '#E8C766'], ['Teal & gold', '#123E4A', '#050B1E', '#E8C766'], ['Royal purple', '#4B2A7B', '#120726', '#F0C35A'], ['Sunset', '#E0794A', '#2B1048', '#FFD27A'], ['Maroon & white', '#8A1538', '#2A0612', '#FFFFFF']];
+function bgDesignHTML(w) {
+  const k = w.bgDesign || ''; const eff = k || ({ eid: 'eid', ramadan: 'ramadan', nationalday: 'national' }[w.category] || '');
+  const seas = GBM.SEASONAL_BG.includes(eff); const D = GBM.BG_PAL[eff] || ['#123E4A', '#050B1E', '#E8C766']; const p = w.palette || {};
+  const c = (id, lab, val) => `<label class="f" style="font-weight:400"><span>${lab}</span><input type="color" id="${id}" value="${esc(val)}" style="width:64px;height:36px;padding:2px"></label>`;
+  return `<div class="form" style="margin-top:14px"><label class="f" data-zone="media">${zl('Background design', 'media', 'The animated background behind the announcement text when there is no picture or video.')}<select id="bgDesign">${Object.entries(GBM.BG_DESIGNS).map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${l}${v === '' ? ` (${C[w.category].name})` : ''}</option>`).join('')}</select><span class="h">No media: GBM LIVE animates this design behind your text.</span></label>
+    ${seas ? `<div class="f wide" data-zone="media"><span>Colours</span><div class="row" style="gap:14px;align-items:flex-end">${c('pc1', 'Background', p.c1 || D[0])}${c('pc2', 'Edges', p.c2 || D[1])}${c('pc3', 'Gold accent', p.acc || D[2])}<button type="button" class="btn sm ghost" id="palReset">Reset colours</button></div>
+      <div class="row" style="gap:6px;margin-top:8px">${PAL_PRESETS.map((x, i) => `<button type="button" class="btn sm ghost" data-pal="${i}" title="${x[0]}"><i style="display:inline-block;width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,${x[1]} 50%,${x[3]} 50%);vertical-align:-2px;margin-right:6px"></i>${x[0]}</button>`).join('')}</div>
+      <span class="h">The same colours are used by the teaser, when it is one of the Ramadan &amp; Eid designs.</span></div>` : ''}</div>`;
+}
 const STEPS = ['Template', 'Content & media', 'Display & schedule', 'Review & publish'];
 V.create = {
   html() {
@@ -366,7 +377,7 @@ V.create = {
         <div class="row" style="margin-top:8px"><label class="f" style="font-weight:400"><span>Fit</span><select id="fit" style="width:auto"><option value="contain" ${w.fit !== 'cover' ? 'selected' : ''}>Centred with blurred fill (never crops)</option><option value="cover" ${w.fit === 'cover' ? 'selected' : ''}>Fill the screen (crops edges)</option></select></label>
         <button class="btn sm ghost" id="rmMedia">Remove media</button></div>${m.kind === 'image' ? '<p class="small muted">Add more images to make a gallery.</p>' : ''}</div></div>
         ${m.kind === 'video' ? `<div class="form" style="margin-top:12px"><div class="f"><label for="vol">Original video sound <b id="vvv">${w.volume === 0 ? 'Muted' : (w.volume ?? 80) + '%'}</b></label><input type="range" id="vol" min="0" max="100" step="5" value="${w.volume ?? 80}"><span class="h"><label style="font-weight:400"><input type="checkbox" id="vmute" ${w.volume === 0 ? 'checked' : ''}> Mute the video's own sound</label></span></div>
-          <label class="f">Background music during this video<select id="musicUnder">${[['default', 'Use the system setting'], ['duck', 'Lower the music'], ['pause', 'Pause the music'], ['keep', 'Keep the music level']].map(([k, l]) => `<option value="${k}" ${(w.musicUnder || 'default') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="h">Only matters when the video plays with sound. ${S.settings.audio ? '' : 'Player audio is Muted in Brand & System Settings, so videos play silently on the TVs.'}</span></label></div>` : ''}` : '<p class="muted small">No media: GBM LIVE will generate a branded motion background from the category and text.</p>'}
+          <label class="f">Background music during this video<select id="musicUnder">${[['default', 'Use the system setting'], ['duck', 'Lower the music'], ['pause', 'Pause the music'], ['keep', 'Keep the music level']].map(([k, l]) => `<option value="${k}" ${(w.musicUnder || 'default') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="h">Only matters when the video plays with sound. ${S.settings.audio ? '' : 'Player audio is Muted in Brand & System Settings, so videos play silently on the TVs.'}</span></label></div>` : ''}` : bgDesignHTML(w)}
       ${S.media.length ? `<h2 style="margin-top:18px">Or add from the media library</h2><div class="row">${S.media.slice(-12).map(x => `<button class="btn sm ghost" data-pick="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : ''}`;
   },
   s3(w) {
@@ -407,14 +418,22 @@ V.create = {
     const w = ui.wiz; const v = id => { const e = document.getElementById(id); return e ? e.value : undefined; };
     ['title', 'subtitle', 'titleAr', 'subtitleAr', 'description', 'department', 'source', 'qr', 'priority', 'layout', 'visibility', 'fit', 'mediaMode'].forEach(k => { const x = v(k); if (x !== undefined) w[k] = x; });
     if (v('hideCat') !== undefined) w.hideCat = v('hideCat') === '1';
-    if (v('category') !== undefined && v('category') !== w.category) { w.category = v('category'); const t = C[w.category].intro; w.intro = { enabled: t !== 'none', template: t, duration: GBM.INTRO_DEFAULT_SEC[t] }; }
+    if (v('category') !== undefined && v('category') !== w.category) { w.category = v('category'); w.bgDesign = ''; const t = C[w.category].intro; w.intro = { enabled: t !== 'none', template: t, duration: GBM.INTRO_DEFAULT_SEC[t] }; }
     if (v('p_name') !== undefined) { w.person = Object.assign(w.person || {}, { name: v('p_name'), title: v('p_title'), dept: v('p_dept') }); w.person.initials = (w.person.name || '').split(/\s+/).map(s => s[0] || '').join('').slice(0, 2).toUpperCase(); if (w.type === 'joiner' && w.person.name && !w.subtitle) w.subtitle = `${w.person.name} · ${w.person.title}`; }
     if (v('p_dob') !== undefined && w.person) { const d = v('p_dob'); const md = d ? d.slice(5, 10) : ''; if (md && md !== w.person.dob) { w.person.dob = md; const [mm, dd] = md.split('-').map(Number); const now = new Date(Date.now() + 3 * 3600e3); let y = now.getUTCFullYear(); const day = yr => new Date(Date.UTC(yr, mm - 1, dd) - 3 * 3600e3); if (day(y).getTime() + 864e5 < Date.now()) y++; w.start = day(y).toISOString(); w.end = new Date(day(y).getTime() + 864e5 - 60e3).toISOString(); } if (!md) w.person.dob = ''; if (w.type === 'birthday' && w.person.name) w.title = `Happy Birthday, ${w.person.name}`; }
     if (v('t_title') !== undefined) { w.intro = Object.assign(w.intro || {}, { title: v('t_title').trim(), text: v('t_text').trim() }); }
     if (v('vol') !== undefined) { w.volume = $('#vmute').checked ? 0 : +v('vol'); w.musicUnder = v('musicUnder'); }
     if (v('galSpeed') !== undefined) w.galSpeed = +v('galSpeed');
     if (v('countdownTo') !== undefined) w.countdownTo = fromLocalInput(v('countdownTo'));
-    if (v('i_tpl') !== undefined) { w.intro = { template: v('i_tpl'), duration: +v('i_dur') || 0, enabled: v('i_on') === '1' && v('i_tpl') !== 'none' }; }
+    if (v('i_tpl') !== undefined) {
+      const nt = v('i_tpl'), changed = nt !== w.intro.template;
+      w.intro = Object.assign(w.intro || {}, { template: nt, duration: +v('i_dur') || 0, enabled: v('i_on') === '1' && nt !== 'none' });
+      // Seasonal greeting: the teaser picked sets the occasion (category label) and the matching background
+      const occ = { ramadan: 'ramadan', iftar: w.category === 'eid' ? 'eid' : 'ramadan', eid: 'eid', seasonal: w.category === 'ramadan' ? 'ramadan' : 'eid', national: 'nationalday' }[nt];
+      if (changed && occ && (ui.wzType === 'seasonal' || ['eid', 'ramadan', 'nationalday'].includes(w.category))) { w.category = occ; w.bgDesign = nt === 'national' ? '' : nt; }
+    }
+    if (v('bgDesign') !== undefined) w.bgDesign = v('bgDesign');
+    if (v('pc1') !== undefined) { const eff = w.bgDesign || ({ eid: 'eid', ramadan: 'ramadan' }[w.category] || ''); const D = GBM.BG_PAL[eff] || []; const p = { c1: v('pc1'), c2: v('pc2'), acc: v('pc3') }; w.palette = p.c1 === D[0] && p.c2 === D[1] && p.acc === D[2] ? null : p; }
     if (v('duration') !== undefined) { w.duration = Math.max(3, +v('duration') || 10); w.hideText = v('hideText') === '1'; w.lowerThird = !w.hideText; w.brandingOff = v('brandingOff') === '1'; w.ticker = v('tickerOn') !== '0'; w.minGapMin = +v('minGapMin') || 0; if (v('playToEnd') !== undefined) { w.playToEnd = v('playToEnd') === '1'; } }
     if (v('start') !== undefined) { w.start = fromLocalInput(v('start')); w.end = fromLocalInput(v('end')); w.targets = $$('#targets input:checked').map(i => i.value); if (!w.targets.length) w.targets = ['all']; w._playlists = $$('#pls input:checked').map(i => i.value); }
   },
@@ -451,6 +470,10 @@ V.create = {
     const bu = $('#bannerUp'); if (bu) bu.onchange = async () => { const f = bu.files[0]; if (!f) return; self.read(); w.banner = await GBM.mediaPut(f); toast('Title banner added'); render(); };
     if ($('#bannerRm')) $('#bannerRm').onclick = e => { e.preventDefault(); self.read(); delete w.banner; render(); };
     if ($('#category')) $('#category').addEventListener('change', () => { self.read(); render(); });
+    if ($('#bgDesign')) $('#bgDesign').addEventListener('change', () => { self.read(); w.palette = null; render(); });
+    if ($('#i_tpl')) $('#i_tpl').addEventListener('change', () => { self.read(); render(); });
+    $$('[data-pal]').forEach(b => b.onclick = () => { const x = PAL_PRESETS[+b.dataset.pal]; self.read(); w.palette = { c1: x[1], c2: x[2], acc: x[3] }; render(); });
+    if ($('#palReset')) $('#palReset').onclick = () => { self.read(); w.palette = null; render(); };
     const pp = $('#p_photo'); if (pp) pp.onchange = async () => { const f = pp.files[0]; if (!f) return; self.read(); w.person = w.person || {}; w.person.photoId = await GBM.mediaPut(f); toast('Photo uploaded'); };
     const drop = $('#drop'); if (drop) {
       const fi = $('#file'); drop.onclick = () => fi.click(); drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') fi.click(); };

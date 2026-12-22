@@ -29,8 +29,8 @@
     events:     { name: 'Upcoming Events', ar: 'فعاليات قادمة', color: '#0B4F6C', accent: '#6DBD4F', intro: 'network', icon: '◷' },
     cyber:      { name: 'Cybersecurity Alert', ar: 'تنبيه أمن سيبراني', color: '#1D2B53', accent: '#F2A900', intro: 'tech', icon: '⛨' },
     hr:         { name: 'HR Announcement', ar: 'إعلان الموارد البشرية', color: '#25476A', accent: '#6DBD4F', intro: 'minimal', icon: '●' },
-    eid:        { name: 'Eid Greetings', ar: 'تهنئة العيد', color: '#0F3D3E', accent: '#C9A227', intro: 'seasonal', icon: '☾' },
-    ramadan:    { name: 'Ramadan Greetings', ar: 'تهنئة رمضان', color: '#1A1A40', accent: '#C9A227', intro: 'seasonal', icon: '☾' },
+    eid:        { name: 'Eid Greetings', ar: 'تهنئة العيد', color: '#0F3D3E', accent: '#C9A227', intro: 'eid', icon: '☾' },
+    ramadan:    { name: 'Ramadan Greetings', ar: 'تهنئة رمضان', color: '#1A1A40', accent: '#C9A227', intro: 'ramadan', icon: '☾' },
     nationalday:{ name: 'Qatar National Day', ar: 'اليوم الوطني', color: '#8A1538', accent: '#FFFFFF', intro: 'national', icon: '✧' },
     safety:     { name: 'Health and Safety', ar: 'الصحة والسلامة', color: '#2E5E4E', accent: '#6DBD4F', intro: 'minimal', icon: '✚' },
     profile:    { name: 'Corporate Profile', ar: 'الملف المؤسسي', color: '#0B2545', accent: '#6DBD4F', intro: 'network', icon: '◆' },
@@ -42,9 +42,15 @@
   const INTRO_TEMPLATES = {
     none: 'No introduction', network: '01 · GBM News Network', breaking: '02 · Breaking News',
     joiner: '03 · New Joiner Reveal', tech: '04 · Technology Spotlight', national: '05 · Qatar National Day',
-    seasonal: '06 · Ramadan & Eid', executive: '07 · Message from Management', minimal: '08 · Minimal Corporate', birthday: '09 · Happy Birthday'
+    seasonal: '06 · Ramadan & Eid Crescent', executive: '07 · Message from Management', minimal: '08 · Minimal Corporate', birthday: '09 · Happy Birthday',
+    ramadan: '10 · Ramadan Lanterns', eid: '11 · Eid Celebration', iftar: '12 · Desert Dusk (Ramadan & Eid)'
   };
-  const INTRO_DEFAULT_SEC = { none: 0, network: 4.5, breaking: 3.5, joiner: 6, tech: 4, national: 5, seasonal: 5, executive: 4.5, minimal: 3, birthday: 5 };
+  const INTRO_DEFAULT_SEC = { none: 0, network: 4.5, breaking: 3.5, joiner: 6, tech: 4, national: 5, seasonal: 5, executive: 4.5, minimal: 3, birthday: 5, ramadan: 5, eid: 5, iftar: 5 };
+  // Background designs behind an announcement with no picture or video ('' follows the category)
+  const BG_DESIGNS = { '': 'Match the category', ramadan: 'Ramadan Lanterns', eid: 'Eid Celebration', iftar: 'Desert Dusk', seasonal: 'Crescent & Lights', national: 'Qatar National Day', brand: 'GBM Brand', network: 'GBM News Network', tech: 'Technology', executive: 'Management' };
+  const SEASONAL_BG = ['ramadan', 'eid', 'iftar', 'seasonal'];
+  // default colours of the seasonal designs (the same as intros.js PAL)
+  const BG_PAL = { seasonal: ['#123E4A', '#050B1E', '#E8C766'], ramadan: ['#2A2366', '#070A24', '#F2C14E'], eid: ['#0F5C57', '#03201F', '#E8C766'], iftar: ['#E0794A', '#2B1048', '#FFD27A'] };
   // Built-in teasers plus the custom ones made in Motion Graphics (settings.motion keys starting cx_).
   function teaserList(settings) {
     const m = (settings && settings.motion) || {}; const out = Object.entries(INTRO_TEMPLATES); let n = out.length - 1;
@@ -381,6 +387,6 @@
   }
   if (document.body) watchPasswords(); else document.addEventListener('DOMContentLoaded', watchPasswords);
 
-  global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, teaserList, teaserName, teaserSec, teaserBase, fmtHMS, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
+  global.GBM = { remote, boot, KEY, TZ, BRAND, CATEGORIES, INTRO_TEMPLATES, INTRO_DEFAULT_SEC, BG_DESIGNS, SEASONAL_BG, BG_PAL, teaserList, teaserName, teaserSec, teaserBase, fmtHMS, PRIORITY, uid, ann, seed, load, save, reset, subscribe,
     heartbeat, heartbeats, logPlay, playLog, whyNot, eligible, activeOverride, itemSeconds, mediaList, mediaPut, mediaURL, dohaTime, dohaDate, hijriDate, fmtDur };
 })(window);

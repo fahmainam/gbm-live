@@ -71,8 +71,9 @@
   function sceneFor(a) {
     const c = a.category; const light = concept() === 'minimal' && a.layout !== 'fullscreen';
     if (a.type === 'ident') return 'branddark';
+    if (a.bgDesign && GBM.BG_DESIGNS[a.bgDesign]) return a.bgDesign;
     if (c === 'birthday') return 'birthday';
-    if (c === 'nationalday') return 'national'; if (c === 'eid' || c === 'ramadan') return 'seasonal'; if (c === 'breaking') return 'breaking';
+    if (c === 'nationalday') return 'national'; if (c === 'eid') return 'eid'; if (c === 'ramadan') return 'ramadan'; if (c === 'breaking') return 'breaking';
     if (light) return 'minimal';
     if (c === 'technology' || c === 'partner' || c === 'cyber') return 'tech'; if (c === 'management') return 'executive';
     if (c === 'government' || c === 'safety') return 'network';
@@ -191,7 +192,7 @@
       }
     }
     // Branded generated composition (no media, or media failed — never show a broken frame)
-    stopScene = GBMIntro.scene(v, sceneFor(a));
+    stopScene = GBMIntro.scene(v, sceneFor(a), null, a.palette || null);
     const wrap = document.createElement('div'); wrap.innerHTML = compHTML(a); const comp = wrap.firstElementChild;
     const showComp = a.layout === 'fullscreen' || concept() === 'network' || ['ident', 'joiner', 'countdown', 'visitor'].includes(a.type);
     if (showComp) v.appendChild(comp);
@@ -279,7 +280,7 @@
   }
   async function introLoop(tpl) {
     $('#boot').classList.add('gone'); $('#top').style.display = 'none'; $('#ticker').style.display = 'none'; $('#demo').style.display = 'none';
-    const sample = { national: { title: 'Happy Qatar National Day' }, seasonal: { title: 'Ramadan Kareem', titleAr: 'رمضان كريم' }, joiner: { personName: 'Layla Haddad', personTitle: 'Senior Cloud Architect', personDept: 'Cloud Solutions', initials: 'LH' }, executive: { personName: 'Demo Executive', personTitle: 'General Manager (sample)' }, breaking: { title: 'Fire drill at 11:00 today' }, tech: { title: 'Inside the AI-ready data centre', category: 'Technology News' } }[GBM.teaserBase(GBM.load().settings, tpl)] || { category: 'Corporate Announcement' };
+    const sample = { national: { title: 'Happy Qatar National Day' }, seasonal: { title: 'Ramadan Kareem', titleAr: 'رمضان كريم' }, ramadan: { title: 'Ramadan Kareem', titleAr: 'رمضان كريم' }, iftar: { title: 'Ramadan Kareem', titleAr: 'رمضان كريم' }, eid: { title: 'Eid Mubarak', titleAr: 'عيد مبارك' }, joiner: { personName: 'Layla Haddad', personTitle: 'Senior Cloud Architect', personDept: 'Cloud Solutions', initials: 'LH' }, executive: { personName: 'Demo Executive', personTitle: 'General Manager (sample)' }, breaking: { title: 'Fire drill at 11:00 today' }, tech: { title: 'Inside the AI-ready data centre', category: 'Technology News' } }[GBM.teaserBase(GBM.load().settings, tpl)] || { category: 'Corporate Announcement' };
     const base = GBM.teaserBase(GBM.load().settings, tpl);
     for (;;) {
       const tdef = ((GBM.load().settings || {}).motion || {})[tpl] || {}; const bgURL = tdef.bg ? await GBM.mediaURL(tdef.bg) : null;
@@ -314,7 +315,7 @@
           const ph = a.person && a.person.photoId ? await GBM.mediaURL(a.person.photoId) : null;
           const tdef = ((state.settings || {}).motion || {})[a.intro.template] || {};
           const bgm = a.intro.bg ? S_media(a.intro.bg) : tdef.bg || null; const bgURL = bgm ? await GBM.mediaURL(bgm) : null;
-          curIntro = await startTeaser(a.intro.template, a.intro.bg || a.intro.title || a.intro.text ? null : tdef, { teaserTitle: a.intro.title || tdef.title, teaserText: a.intro.text || tdef.text, bgURL, bgKind: bgm && bgm.kind, dobText: a.person && a.person.dob ? dobText(a.person.dob) : '', title: a.title, titleAr: a.titleAr, subtitle: a.subtitle, category: cat.name, categoryAr: cat.ar, lang: lang(), personName: a.person && a.person.name, personTitle: a.person && a.person.title, personDept: a.person && a.person.dept, initials: a.person && a.person.initials, photo: ph, accent: cat.accent }, a.intro.duration);
+          curIntro = await startTeaser(a.intro.template, a.intro.bg || a.intro.title || a.intro.text ? null : tdef, { teaserTitle: a.intro.title || tdef.title, teaserText: a.intro.text || tdef.text, bgURL, bgKind: bgm && bgm.kind, dobText: a.person && a.person.dob ? dobText(a.person.dob) : '', title: a.title, titleAr: a.titleAr, subtitle: a.subtitle, category: cat.name, categoryAr: cat.ar, lang: lang(), personName: a.person && a.person.name, personTitle: a.person && a.person.title, personDept: a.person && a.person.dept, initials: a.person && a.person.initials, photo: ph, accent: cat.accent, palette: a.palette || null }, a.intro.duration);
           const r = await Promise.race([curIntro.promise.then(() => 'done'), interrupt.then(() => 'int')]);
           if (r === 'int') { curIntro.stop(); curIntro = null; status = 'interrupted'; logPlay(a, start, status); continue; }
           curIntro = null;

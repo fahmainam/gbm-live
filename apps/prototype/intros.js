@@ -139,6 +139,38 @@
       ctx.restore();
     }
   }
+  // Seasonal palette: background centre, background edge, accent (gold). The editor can change all three.
+  const PAL = { seasonal: ['#123E4A', '#050B1E', '#E8C766'], ramadan: ['#2A2366', '#070A24', '#F2C14E'], eid: ['#0F5C57', '#03201F', '#E8C766'], iftar: ['#E0794A', '#2B1048', '#FFD27A'] };
+  function pal(d, k) { const p = (d && d.palette) || {}; const D = PAL[k]; const ok = v => /^#[0-9a-f]{6}$/i.test(v || ''); return [ok(p.c1) ? p.c1 : D[0], ok(p.c2) ? p.c2 : D[1], ok(p.acc) ? p.acc : D[2]]; }
+  function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+  function stars(ctx, t, n, yMax, a) { const r = rng(7); for (let i = 0; i < n; i++) { const x = r() * W, y = r() * yMax, s = .6 + r() * 1.8, tw = .5 + .5 * Math.sin(t * (1 + r() * 2) + i); ctx.fillStyle = `rgba(255,250,230,${(.25 + .6 * tw) * a})`; ctx.beginPath(); ctx.arc(x, y, s, 0, 7); ctx.fill(); } }
+  // Hanging lantern (fanous), drawn from its hook point
+  function lantern(ctx, x, y, len, s, acc, glow, sway) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(sway);
+    ctx.strokeStyle = rgba(acc, .55); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, len); ctx.stroke();
+    ctx.translate(0, len);
+    const g = ctx.createRadialGradient(0, s * 1.1, 2, 0, s * 1.1, s * 2.6); g.addColorStop(0, rgba(acc, .55 * glow)); g.addColorStop(1, rgba(acc, 0)); ctx.fillStyle = g; ctx.fillRect(-s * 2.6, -s * 1.5, s * 5.2, s * 5.2);
+    ctx.fillStyle = rgba(acc, .95); ctx.beginPath(); ctx.moveTo(-s * .35, s * .25); ctx.lineTo(0, -s * .2); ctx.lineTo(s * .35, s * .25); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-s * .55, s * .3); ctx.lineTo(s * .55, s * .3); ctx.lineTo(s * .7, s * .7); ctx.lineTo(s * .55, s * 1.9); ctx.lineTo(-s * .55, s * 1.9); ctx.lineTo(-s * .7, s * .7); ctx.closePath();
+    ctx.fillStyle = rgba('#FFE6A8', .35 + .35 * glow); ctx.fill(); ctx.strokeStyle = rgba(acc, .95); ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, s * .3); ctx.lineTo(0, s * 1.9); ctx.moveTo(-s * .62, s * .7); ctx.lineTo(s * .62, s * .7); ctx.stroke();
+    ctx.fillStyle = rgba(acc, .95); ctx.beginPath(); ctx.moveTo(-s * .45, s * 1.9); ctx.lineTo(s * .45, s * 1.9); ctx.lineTo(0, s * 2.35); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  // Mosque and minaret skyline (stylised, original)
+  function mosque(ctx, col, base) {
+    ctx.fillStyle = col; const y = H - base;
+    ctx.fillRect(0, y + 40, W, base);
+    const dome = (cx, R, h) => { ctx.fillRect(cx - R, y + 40 - h, R * 2, h); ctx.beginPath(); ctx.ellipse(cx, y + 40 - h, R, R * 1.05, 0, Math.PI, 0); ctx.fill(); ctx.fillRect(cx - 2, y + 40 - h - R * 1.05 - 26, 4, 26); };
+    const minaret = (cx, h) => { ctx.fillRect(cx - 14, y + 40 - h, 28, h); ctx.fillRect(cx - 20, y + 40 - h * .7, 40, 8); ctx.beginPath(); ctx.moveTo(cx - 14, y + 40 - h); ctx.lineTo(cx, y + 40 - h - 60); ctx.lineTo(cx + 14, y + 40 - h); ctx.fill(); };
+    dome(W * .5, 150, 70); dome(W * .38, 70, 40); dome(W * .62, 70, 40); minaret(W * .3, 300); minaret(W * .7, 300); dome(W * .12, 60, 30); dome(W * .88, 60, 30); minaret(W * .04, 200); minaret(W * .96, 200);
+  }
+  function bursts(ctx, t, acc, spots, a) {
+    spots.forEach(([x, y, off], i) => {
+      const p = ((t * .35 + off) % 1); const R = 40 + p * 190; const al = (1 - p) * a;
+      for (let k = 0; k < 18; k++) { const an = k / 18 * Math.PI * 2 + i; const px = x + Math.cos(an) * R, py = y + Math.sin(an) * R + p * p * 40; ctx.fillStyle = rgba(k % 3 ? acc : '#FFFFFF', al); ctx.beginPath(); ctx.arc(px, py, 5 * (1 - p * .5), 0, 7); ctx.fill(); }
+    });
+  }
   function curves(ctx, t, a, low) {
     const p = ease(t / 1.6);
     [['rgba(109,189,79,A)', 0], ['rgba(14,77,146,A)', 40], ['rgba(63,193,224,A)', 80]].forEach(([c, o], i) => {
@@ -192,14 +224,43 @@
       // Doha skyline silhouette (stylised, original)
       const r = rng(11); ctx.fillStyle = 'rgba(40,4,16,.85)'; let x = 0;
       while (x < W) { const w = 40 + r() * 70, h = 80 + r() * 260 * (Math.abs(x - W * .55) < 360 ? 1.6 : .7); ctx.fillRect(x, H - h, w - 6, h); if (r() > .7) { ctx.beginPath(); ctx.ellipse(x + w / 2 - 3, H - h, (w - 6) / 2, 30, 0, Math.PI, 0); ctx.fill(); } x += w; }
-      if (d && d.scene) { qatarFlag(ctx, t, W * .62, H * .44, 560, 220, 1); }
+      if (d && d.scene) { qatarFlag(ctx, t, W - 360, H * .16, 300, 118, .9); } // small, top right: clear of the centred text
       else qatarFlag(ctx, t, W * .5 - 420 + (1 - ease(t / 1.4)) * 300, H * .14, 840, 330, ease(t / 1.2));
     },
     seasonal(ctx, t, T, d) {
-      bg(ctx, '#123E4A', '#050B1E', W / 2, H * .3);
-      starPattern(ctx, t, 'rgba(201,162,39,A)', ease(t / 2.4) * 1.8);
-      if (d && d.scene) crescent(ctx, W * .84, H * .62, 120, '#E8C766', 1); else crescent(ctx, W * .5, H * .3, 110, '#E8C766', ease((t - .6) / 1));
-      for (let i = 0; i < 7; i++) { const x = W * (.12 + i * .127), y = H * .1 + Math.sin(t * 1.5 + i) * 8 + (i % 2) * 40; const a = ease((t - i * .12) / .8); const g = ctx.createRadialGradient(x, y + 120, 2, x, y + 120, 70); g.addColorStop(0, `rgba(255,214,120,${.8 * a})`); g.addColorStop(1, 'rgba(255,214,120,0)'); ctx.fillStyle = g; ctx.fillRect(x - 70, y + 50, 140, 140); ctx.strokeStyle = `rgba(201,162,39,${.6 * a})`; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, y + 80); ctx.stroke(); }
+      const [c1, c2, acc] = pal(d, 'seasonal');
+      bg(ctx, c1, c2, W / 2, H * .3);
+      starPattern(ctx, t, rgba(acc, 'A'), ease(t / 2.4) * 1.8);
+      if (d && d.scene) crescent(ctx, W * .84, H * .62, 120, acc, 1); else crescent(ctx, W * .5, H * .3, 110, acc, ease((t - .6) / 1));
+      for (let i = 0; i < 7; i++) { const x = W * (.12 + i * .127), y = H * .1 + Math.sin(t * 1.5 + i) * 8 + (i % 2) * 40; const a = ease((t - i * .12) / .8); const g = ctx.createRadialGradient(x, y + 120, 2, x, y + 120, 70); g.addColorStop(0, `rgba(255,214,120,${.8 * a})`); g.addColorStop(1, 'rgba(255,214,120,0)'); ctx.fillStyle = g; ctx.fillRect(x - 70, y + 50, 140, 140); ctx.strokeStyle = rgba(acc, .6 * a); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, y + 80); ctx.stroke(); }
+    },
+    ramadan(ctx, t, T, d) {
+      const [c1, c2, acc] = pal(d, 'ramadan'); const sc = d && d.scene;
+      bg(ctx, c1, c2, W / 2, H * .25);
+      stars(ctx, t, 140, H * .7, ease(t / 1.5));
+      starPattern(ctx, t, rgba(acc, 'A'), ease(t / 2.4) * 1.1);
+      crescent(ctx, sc ? W * .86 : W * .5, sc ? H * .2 : H * .26, sc ? 90 : 120, acc, sc ? 1 : ease((t - .5) / 1));
+      const L = sc ? [[.06, 120], [.14, 220], [.22, 90], [.78, 110], [.94, 200]] : [[.08, 160], [.18, 260], [.28, 120], [.72, 140], [.82, 250], [.92, 170]];
+      L.forEach(([fx, len], i) => lantern(ctx, W * fx, 0, len * (sc ? 1 : ease((t - i * .1) / 1)), sc ? 34 : 42, acc, .7 + .3 * Math.sin(t * 2 + i), Math.sin(t * .9 + i) * .05));
+      mosque(ctx, rgba(c2, .92), sc ? 120 : 170);
+    },
+    eid(ctx, t, T, d) {
+      const [c1, c2, acc] = pal(d, 'eid'); const sc = d && d.scene;
+      bg(ctx, c1, c2, W / 2, H * .4);
+      starPattern(ctx, t, rgba(acc, 'A'), ease(t / 2) * 1.6);
+      stars(ctx, t, 90, H * .6, ease(t / 1.5));
+      bursts(ctx, t, acc, sc ? [[W * .1, H * .22, 0], [W * .72, H * .16, .45], [W * .1, H * .72, .7], [W * .9, H * .7, .2]] : [[W * .2, H * .3, 0], [W * .8, H * .28, .35], [W * .5, H * .14, .7], [W * .12, H * .7, .5], [W * .9, H * .66, .15]], sc ? .9 : ease(t / 1));
+      crescent(ctx, sc ? W * .87 : W * .5, sc ? H * .2 : H * .3, sc ? 85 : 110, acc, sc ? 1 : ease((t - .4) / 1));
+      const v = ctx.createLinearGradient(0, H * .75, 0, H); v.addColorStop(0, rgba(c2, 0)); v.addColorStop(1, rgba(c2, .9)); ctx.fillStyle = v; ctx.fillRect(0, H * .75, W, H * .25);
+    },
+    iftar(ctx, t, T, d) {
+      const [c1, c2, acc] = pal(d, 'iftar'); const sc = d && d.scene;
+      const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, c2); g.addColorStop(.62, c1); g.addColorStop(1, c2); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      const sun = ctx.createRadialGradient(W * .5, H * .78, 10, W * .5, H * .78, 520); sun.addColorStop(0, rgba(acc, .65)); sun.addColorStop(1, rgba(acc, 0)); ctx.fillStyle = sun; ctx.fillRect(0, 0, W, H);
+      stars(ctx, t, 80, H * .4, ease(t / 1.5));
+      crescent(ctx, sc ? W * .85 : W * .5, sc ? H * .18 : H * .24, sc ? 80 : 110, acc, sc ? 1 : ease((t - .5) / 1));
+      [[.8, .55, 30], [.86, .75, 22], [.92, .95, 16]].forEach(([y0, sh, amp], i) => { ctx.fillStyle = rgba(c2, sh); ctx.beginPath(); ctx.moveTo(0, H); for (let x = 0; x <= W; x += 20) ctx.lineTo(x, H * y0 + Math.sin(x * .002 + i * 2 + t * .1) * amp + Math.sin(x * .0007 + i) * amp * 2); ctx.lineTo(W, H); ctx.closePath(); ctx.fill(); });
+      mosque(ctx, rgba(c2, .7), sc ? 60 : 90);
     },
     executive(ctx, t, T, d) {
       const z = 1 + t / T * .06; ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2, -H / 2);
@@ -262,7 +323,7 @@
       }
       case 'joiner': return `<div class="gx gx-joiner" dir="${dir}">${portrait}<div class="gx-jtext">${line('gx-kicker', T || (ar ? 'مرحباً بك في عائلة جي بي إم' : 'WELCOME TO THE GBM FAMILY'))}<div class="gx-name">${esc(d.personName || title)}</div>${line('gx-role', d.personTitle || '')}${line('gx-dept', X || d.personDept || '')}</div>${logoHTML()}</div>`;
       case 'national': return `<div class="gx gx-national"><div class="gx-ar">اليوم الوطني لدولة قطر</div>${line('gx-en', T || d.title || 'Qatar National Day', `style="font-size:${fit(T || d.title || 'Qatar National Day', 120, 1700, .55)}px"`)}${line('gx-date', X || '18 · 12')}</div>`;
-      case 'seasonal': return `<div class="gx gx-seasonal">${line('gx-ar', T || d.titleAr || 'رمضان كريم')}${line('gx-en', X || d.title || '')}</div>`;
+      case 'seasonal': case 'ramadan': case 'eid': case 'iftar': return `<div class="gx gx-seasonal">${line('gx-ar', T || d.titleAr || (tpl === 'eid' ? 'عيد مبارك' : 'رمضان كريم'))}${line('gx-en', X || d.title || (tpl === 'eid' ? 'Eid Mubarak' : 'Ramadan Kareem'))}</div>`;
       case 'executive': return `<div class="gx gx-exec" dir="${dir}">${line('gx-kicker', T || (ar ? 'رسالة الإدارة' : 'MESSAGE FROM MANAGEMENT'))}<div class="gx-name">${esc(d.personName || title)}</div>${line('gx-role', d.personTitle || '')}${line('gx-dept', X)}</div>`;
       case 'minimal': return `<div class="gx gx-minimal" dir="${dir}">${logoHTML(true)}${line('gx-cat', T || cat)}${line('gx-msub', X)}</div>`;
       case 'tech': return `<div class="gx gx-tech" dir="${dir}">${line('gx-kicker', T || (ar ? 'تسليط الضوء على التقنية' : 'TECHNOLOGY SPOTLIGHT'))}${line('gx-title', title)}${line('gx-sub', X || cat)}</div>`;
@@ -345,14 +406,14 @@
   }
 
   /* Looping full-frame scene (used as the living background of branded compositions). */
-  function scene(el, tpl, fps) {
+  function scene(el, tpl, fps, palette) {
     const fn = TEMPLATES[tpl] || TEMPLATES.network;
     const cv = document.createElement('canvas'); cv.width = W / 2; cv.height = H / 2; cv.className = 'scene'; el.appendChild(cv);
     const ctx = cv.getContext('2d'); ctx.scale(.5, .5); let raf, t0 = performance.now(), last = 0; const gap = 1000 / (fps || 24);
-    function f(ts) { raf = requestAnimationFrame(f); if (ts - last < gap) return; last = ts; try { fn(ctx, 3.2 + (ts - t0) / 1000 * .5, 8, { scene: true }); } catch (e) {} }
+    function f(ts) { raf = requestAnimationFrame(f); if (ts - last < gap) return; last = ts; try { fn(ctx, 3.2 + (ts - t0) / 1000 * .5, 8, { scene: true, palette }); } catch (e) {} }
     raf = requestAnimationFrame(f);
     return () => { cancelAnimationFrame(raf); cv.remove(); };
   }
 
-  global.GBMIntro = { play, playVideo, ambient, scene, esc, TEMPLATES: Object.keys(TEMPLATES) };
+  global.GBMIntro = { play, playVideo, ambient, scene, esc, PAL, TEMPLATES: Object.keys(TEMPLATES) };
 })(window);
