@@ -38,9 +38,16 @@ export default {
       const hub = env.HUB.get(env.HUB.idFromName('gbm-live'));
       return hub.fetch(request);
     }
+    // gbm-live…/hilton-media: a broadcast link's own short name. Files of the app are served first, so only unknown names get here.
+    if (/^\/[a-z0-9-]{3,40}\/?$/i.test(url.pathname) && !RESERVED_SLUGS.has(url.pathname.slice(1).replace(/\/$/, '').toLowerCase())) {
+      const a = await env.ASSETS.fetch(request); if (a.status !== 404) return a;
+      const hub = env.HUB.get(env.HUB.idFromName('gbm-live'));
+      return hub.fetch(new Request(url.origin + '/api/go/' + encodeURIComponent(url.pathname.slice(1).replace(/\/$/, '').toLowerCase()), { headers: request.headers, redirect: 'manual' }));
+    }
     return env.ASSETS.fetch(request);
   }
 };
+const RESERVED_SLUGS = new Set(['tv', 'go', 'api', 'about', 'player', 'index', 'vendor', 'media', 'logo', 'admin', 'login', 'setup', 'share', 'shares', 'dashboard', 'gbm', 'gbm-live', 'help', 'static', 'assets']);
 
 /* ---------------- roles ---------------- */
 export const ROLE_NAMES = { SUPER_ADMIN: 'Super Admin', BROADCAST_ADMIN: 'Broadcast Admin', HR_ADMIN: 'HR Admin', VIEWER: 'Viewer' };
@@ -719,7 +726,13 @@ export class Hub extends DurableObject {
     const sh = (await this.ctx.storage.get('shares')) || {};
     if (Object.values(sh).filter(x => !x.revoked).length >= 50) return fail(400, 'Turn off some old links first (50 at most).');
     const id = 'sh_' + hex(crypto.getRandomValues(new Uint8Array(6))), key = hex(crypto.getRandomValues(new Uint8Array(24)));
-    const slug = this.makeSlug(b.short || b.name || pl.name, sh);
+    let slug;
+    if (b.short) { // the admin's own short name, used exactly as typed: easy to type, but also easy to guess
+      slug = String(b.short).trim().toLowerCase();
+      if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length < 3 || slug.length > 40) return fail(400, 'Short address: 3 to 40 letters, numbers and single dashes, like hilton-media.');
+      if (RESERVED_SLUGS.has(slug)) return fail(400, `“${slug}” is used by GBM LIVE itself. Choose another short address.`);
+      if (Object.values(sh).some(x => !x.revoked && x.slug === slug)) return fail(409, `The short address “${slug}” is already used by another link. Choose another, or turn that link off first.`);
+    } else slug = this.makeSlug(b.name || pl.name, sh);
     sh[id] = { id, key, timeline: pl.id, name: String(b.name || pl.name).trim().slice(0, 60) || pl.name, concept: ['network', 'studio', 'minimal'].includes(b.concept) ? b.concept : 'network', lang: ['en', 'ar', 'bi'].includes(b.lang) ? b.lang : 'en', created: new Date().toISOString(), by: user.name, slug, start: t0 > now ? new Date(t0).toISOString() : null, expires: new Date(t1).toISOString() };
     await this.ctx.storage.put('shares', sh);
     await this.audit(user, `Made a broadcast link “${sh[id].name}” for the “${pl.name}” timeline, valid ${sh[id].start ? 'from ' + sh[id].start + ' ' : ''}until ${sh[id].expires}`);
