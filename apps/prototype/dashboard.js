@@ -120,7 +120,8 @@ function tlReqPanel() {
 /* ---------- shell ---------- */
 function renderNav() {
   const pend = S.announcements.filter(a => a.status === 'pending' && !a.deleted).length + tlReqs().length;
-  $('#nav').innerHTML = `<div class="logo"><div><img src="logo.svg" alt="GBM">LIVE<small>Broadcast control · prototype</small></div></div>` + NAV.map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([id, l, ic, soon]) =>
+  $('#sidelogo').innerHTML = `<div class="logo"><div><img src="logo.svg" alt="GBM">LIVE<small>Broadcast control · prototype</small></div></div>`;
+  $('#nav').innerHTML = NAV.map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([id, l, ic, soon]) =>
     `<button data-go="${id}" class="${view === id ? 'on' : ''}" ${soon ? 'disabled title="Planned for Phase 3"' : !canView(id) ? 'disabled title="Your role cannot open this page"' : ''}><svg viewBox="0 0 24 24">${ICON[ic]}</svg>${l}${id === 'approvals' && pend ? `<span class="b">${pend}</span>` : ''}${soon ? '<span class="soon">Phase 3</span>' : ''}</button>`).join('')).join('');
 }
 $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b && !b.disabled) go(b.dataset.go); });
@@ -129,7 +130,7 @@ $('#quickNew').onclick = () => go('create');
 $('#quickBreak').onclick = () => go('breaking');
 function setDir(b) { document.body.classList.toggle('dir-b', b); $('#dirA').classList.toggle('on', !b); $('#dirB').classList.toggle('on', b); try { localStorage.setItem('gbmlive.dir', b ? 'b' : 'a'); } catch (e) {} }
 $('#dirA').onclick = () => setDir(false); $('#dirB').onclick = () => setDir(true);
-try { setDir(localStorage.getItem('gbmlive.dir') !== 'a'); } catch (e) { setDir(true); }
+setDir(false); // the dashboard always opens in light mode; the switch changes it for this visit
 
 function render() { if (!me()) return showLogin(); hideLogin(); renderMe(); if (!canView(view)) { renderNav(); $('#pageTitle').textContent = TITLES[view] || ''; $('#view').innerHTML = noAccess(view); guard(); return; } renderNav(); $('#pageTitle').textContent = TITLES[view] || (view === 'list' && ui.filter === 'pending' ? 'Approvals' : ''); $('#view').innerHTML = (V[view] || V.dashboard).html(); (V[view] || V.dashboard).after?.(); guard(); }
 function refresh() { if (!me()) return render(); renderNav(); const v = V[view] || V.dashboard; if (v.update) v.update(); else { const y = scrollY; $('#view').innerHTML = v.html(); v.after?.(); scrollTo(0, y); } guard(); }

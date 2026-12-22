@@ -211,16 +211,19 @@ h3.wsec{font-size:15px;margin:22px 0 10px;display:flex;align-items:center;gap:10
 .steps button i{font-style:normal;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;margin-right:6px;font-size:11px;font-weight:800;background:var(--chip);color:var(--ink)}
 .steps button.on i{background:#06142B;color:#fff}.steps button.done i{background:#6DBD4F;color:#06142B}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.sidefoot.sidetop{border-top:0;border-bottom:1px solid rgba(255,255,255,.08);margin:0 0 2px}#sidelogo .logo{padding:18px 22px 14px}#sidelogo:empty{display:none}
+@media(max-width:800px){#sidelogo .logo{padding:8px 12px}}
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="side">
-    <nav id="nav"></nav>
-    <div class="sidefoot">
+    <div id="sidelogo"></div>
+    <div class="sidefoot sidetop">
       <div id="me"></div>
-      <div class="sidelook"><span>Look</span><div class="dirsw" role="group" aria-label="Dashboard look"><button id="dirA" title="A · Corporate Light">☀ Light</button><button id="dirB" class="on" title="B · Broadcast Dark (the chosen direction)">☾ Dark</button></div></div>
+      <div class="sidelook"><span>Look</span><div class="dirsw" role="group" aria-label="Dashboard look"><button id="dirA" class="on" title="Light (the dashboard opens in light mode)">☀ Light</button><button id="dirB" title="Dark, for this visit">☾ Dark</button></div></div>
     </div>
+    <nav id="nav"></nav>
   </aside>
   <main>
     <div class="bar">
