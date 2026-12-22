@@ -25,6 +25,12 @@ export default {
       if (r.status !== 200) return Response.redirect(url.origin + '/', 302);
       return r;
     }
+    // Easy addresses for TVs: /tv shows a code to connect the TV; /go/<name> opens a broadcast link
+    if (url.pathname === '/tv' || url.pathname === '/tv/') return Response.redirect(url.origin + '/player.html?connect', 302);
+    if (url.pathname.startsWith('/go/')) {
+      const hub = env.HUB.get(env.HUB.idFromName('gbm-live'));
+      return hub.fetch(new Request(url.origin + '/api/go/' + encodeURIComponent(url.pathname.slice(4).replace(/\/+$/, '').toLowerCase()), { headers: request.headers, redirect: 'manual' }));
+    }
     if (url.pathname.startsWith('/api/')) {
       // Changes must come from GBM LIVE's own pages: refuse writes sent from another website.
       const origin = request.headers.get('origin');
@@ -145,6 +151,9 @@ export class Hub extends DurableObject {
       if (path === '/logout' && m === 'POST') return this.logout(req, url);
       if (path.startsWith('/media/') && m === 'GET') return this.mediaGet(req, path.slice(7), url);
       if (path === '/share/feed' && m === 'GET') return this.shareFeed(url, req);
+      if (path.startsWith('/go/') && m === 'GET') return this.goShort(decodeURIComponent(path.slice(4)), req, url);
+      if (path === '/share/paircode' && m === 'POST') return this.pairCode(req);
+      if (path === '/share/pair' && m === 'GET') return this.pairPoll(url);
 
       const kind = url.searchParams.get('as') === 'tv' || req.headers.get('x-gbm-client') === 'tv' ? 'tv' : 'dash';
       const ses = await this.session(req, kind);
@@ -174,6 +183,8 @@ export class Hub extends DurableObject {
         if (path === '/shares' && m === 'POST') return this.shareCreate(req, user, st);
         const sm = path.match(/^\/shares\/(sh_[a-f0-9]{12})$/);
         if (sm && m === 'DELETE') return this.shareRevoke(user, sm[1]);
+        const pm = path.match(/^\/shares\/(sh_[a-f0-9]{12})\/pair$/);
+        if (pm && m === 'POST') return this.pairBind(req, user, pm[1]);
       }
       if (path === '/media' || path.startsWith('/media/upload')) { if (!can('content.edit') && !can('content.hr') && !can('settings.manage')) return fail(403, 'Your role cannot upload media.'); }
       if (path === '/media' && m === 'POST') return this.mediaPut(req, user);
@@ -681,8 +692,16 @@ export class Hub extends DurableObject {
   }
 
   /* ----- broadcast links: watch one published timeline without signing in ----- */
+  // Short, readable address: the name plus 4 random characters (hard to guess, easy to type on a TV remote)
+  makeSlug(name, sh) {
+    const base = String(name || 'gbm').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'gbm';
+    const A = 'abcdefghjkmnpqrstuvwxyz23456789'; const taken = new Set(Object.values(sh).map(x => x.slug));
+    for (;;) { const r = crypto.getRandomValues(new Uint8Array(4)); const s = base + '-' + [...r].map(v => A[v % A.length]).join(''); if (!taken.has(s)) return s; }
+  }
   async shareList() {
     const sh = (await this.ctx.storage.get('shares')) || {};
+    let add = false; for (const x of Object.values(sh)) if (!x.revoked && !x.slug) { x.slug = this.makeSlug(x.name, sh); add = true; } // older links get a short address too
+    if (add) await this.ctx.storage.put('shares', sh);
     const now = Date.now();
     return Object.values(sh).filter(x => !x.revoked).map(x => { const L = this.live['share:' + x.id] || {}; const vs = Object.values(L.viewers || {}).filter(v => now - v.at < 70e3);
       return Object.assign({}, x, { lastSeen: L.at || x.lastSeen || null, expired: !!(x.expires && Date.parse(x.expires) < now), upcoming: !!(x.start && Date.parse(x.start) > now), watching: vs.length, viewers: vs.map(v => ({ device: v.device, at: v.at })) }); });
@@ -700,7 +719,8 @@ export class Hub extends DurableObject {
     const sh = (await this.ctx.storage.get('shares')) || {};
     if (Object.values(sh).filter(x => !x.revoked).length >= 50) return fail(400, 'Turn off some old links first (50 at most).');
     const id = 'sh_' + hex(crypto.getRandomValues(new Uint8Array(6))), key = hex(crypto.getRandomValues(new Uint8Array(24)));
-    sh[id] = { id, key, timeline: pl.id, name: String(b.name || pl.name).trim().slice(0, 60) || pl.name, concept: ['network', 'studio', 'minimal'].includes(b.concept) ? b.concept : 'network', lang: ['en', 'ar', 'bi'].includes(b.lang) ? b.lang : 'en', created: new Date().toISOString(), by: user.name, start: t0 > now ? new Date(t0).toISOString() : null, expires: new Date(t1).toISOString() };
+    const slug = this.makeSlug(b.short || b.name || pl.name, sh);
+    sh[id] = { id, key, timeline: pl.id, name: String(b.name || pl.name).trim().slice(0, 60) || pl.name, concept: ['network', 'studio', 'minimal'].includes(b.concept) ? b.concept : 'network', lang: ['en', 'ar', 'bi'].includes(b.lang) ? b.lang : 'en', created: new Date().toISOString(), by: user.name, slug, start: t0 > now ? new Date(t0).toISOString() : null, expires: new Date(t1).toISOString() };
     await this.ctx.storage.put('shares', sh);
     await this.audit(user, `Made a broadcast link “${sh[id].name}” for the “${pl.name}” timeline, valid ${sh[id].start ? 'from ' + sh[id].start + ' ' : ''}until ${sh[id].expires}`);
     return json({ share: sh[id] });
@@ -709,6 +729,46 @@ export class Hub extends DurableObject {
     const sh = (await this.ctx.storage.get('shares')) || {}; if (!sh[id]) return fail(404, 'No such link.');
     sh[id].revoked = new Date().toISOString(); sh[id].key = null; await this.ctx.storage.put('shares', sh);
     await this.audit(user, `Turned off the broadcast link “${sh[id].name}”`);
+    return json({ ok: true });
+  }
+  async goShort(slug, req, url) {
+    const ip = 'go:' + String(req.headers.get('cf-connecting-ip') || 'local').slice(0, 45);
+    const page = (msg, st) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>GBM LIVE</title><body style="background:#06142B;color:#fff;font:24px system-ui;display:grid;place-items:center;min-height:90vh;text-align:center"><p>${msg}</p></body>`, { status: st, headers: { 'content-type': 'text/html; charset=utf-8', 'x-robots-tag': 'noindex', ...SEC_HEADERS } });
+    if (!(await this.throttle(ip, 20))) return page('Too many wrong addresses from this network. Wait 15 minutes.', 429);
+    const sh = (await this.ctx.storage.get('shares')) || {};
+    const x = /^[a-z0-9-]{3,40}$/.test(slug) ? Object.values(sh).find(v => v.slug === slug && v.key && !v.revoked) : null;
+    if (!x) { await this.failed(ip); return page('This address does not exist or the link was turned off. Check the spelling, or ask a GBM LIVE admin.', 404); }
+    return new Response(null, { status: 302, headers: { location: url.origin + '/player.html?share=' + x.key + '&fs', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+  }
+  // TV code: the TV asks for a 6-digit code and waits; an admin types it in the dashboard and picks the link
+  async pairCode(req) {
+    const ip = 'pc:' + String(req.headers.get('cf-connecting-ip') || 'local').slice(0, 45);
+    if (!(await this.throttle(ip, 40))) return fail(429, 'Too many codes from this network. Wait 15 minutes.');
+    await this.failed(ip); // counts codes per network
+    let code; for (let i = 0; i < 20; i++) { code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)); const o = await this.ctx.storage.get('pair:' + code); if (!o || o.exp < Date.now()) break; }
+    const secret = hex(crypto.getRandomValues(new Uint8Array(16))); const exp = Date.now() + 10 * 60e3;
+    await this.ctx.storage.put('pair:' + code, { secret, exp, key: null });
+    return json({ code, secret, exp });
+  }
+  async pairPoll(url) {
+    const code = String(url.searchParams.get('code') || ''), s = String(url.searchParams.get('s') || '');
+    if (!/^\d{6}$/.test(code)) return fail(400, 'Bad code.');
+    const o = await this.ctx.storage.get('pair:' + code);
+    if (!o || o.exp < Date.now()) return fail(404, 'This code has expired.');
+    if (!safeEqual(o.secret, s)) return fail(403, 'Wrong code.');
+    if (!o.key) return json({ waiting: true, exp: o.exp });
+    await this.ctx.storage.delete('pair:' + code);
+    return json({ key: o.key, name: o.name });
+  }
+  async pairBind(req, user, id) {
+    const b = await req.json().catch(() => ({})); const code = String(b.code || '').replace(/\D/g, '');
+    if (!(await this.throttle('bind:' + user.id, 10))) return fail(429, 'Too many wrong codes. Wait 15 minutes.');
+    const o = /^\d{6}$/.test(code) ? await this.ctx.storage.get('pair:' + code) : null;
+    if (!o || o.exp < Date.now() || o.key) { await this.failed('bind:' + user.id); return fail(404, 'That code is wrong or has expired. Check the number on the TV.'); }
+    const sh = (await this.ctx.storage.get('shares')) || {}; const x = sh[id];
+    if (!x || x.revoked || !x.key || (x.expires && Date.parse(x.expires) < Date.now())) return fail(404, 'This link is turned off or has expired.');
+    o.key = x.key; o.name = x.name; await this.ctx.storage.put('pair:' + code, o);
+    await this.audit(user, `Connected a TV to the broadcast link “${x.name}” with a code`);
     return json({ ok: true });
   }
   async shareByKey(k) {

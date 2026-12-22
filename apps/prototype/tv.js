@@ -7,6 +7,48 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const start = () => { const s = document.createElement('script'); s.src = 'player.js'; document.body.appendChild(s); };
   const R = GBM.remote;
+  // Full screen button for TVs and broadcast links: shows on any key, mouse move or touch; OK/Enter or F toggles
+  function fsButton() {
+    if (!document.documentElement.requestFullscreen) return;
+    const b = document.createElement('button'); b.id = 'fsbtn'; b.type = 'button';
+    b.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:99999;padding:14px 22px;border-radius:12px;border:1px solid rgba(255,255,255,.35);background:rgba(6,20,43,.85);color:#fff;font:600 18px Inter,system-ui,sans-serif;cursor:pointer;transition:opacity .3s;box-shadow:0 8px 30px rgba(0,0,0,.4)';
+    document.body.appendChild(b); let t = 0;
+    const label = () => { b.textContent = document.fullscreenElement ? '✕ Exit full screen' : '⛶ Full screen (press OK)'; };
+    const show = ms => { label(); b.style.opacity = '1'; b.style.pointerEvents = 'auto'; clearTimeout(t); t = setTimeout(() => { b.style.opacity = '0'; b.style.pointerEvents = 'none'; }, ms || 4000); };
+    const toggle = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); };
+    b.onclick = () => { toggle(); b.blur(); };
+    document.addEventListener('fullscreenchange', () => show(3000));
+    document.addEventListener('mousemove', () => show()); document.addEventListener('touchstart', () => show(), { passive: true });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'f' || e.key === 'F') { e.preventDefault(); return toggle(); }
+      if ((e.key === 'Enter' || e.key === ' ') && b.style.opacity === '1' && document.activeElement !== b && !document.getElementById('tvmenu')) { e.preventDefault(); toggle(); }
+      show();
+    });
+    show(8000);
+  }
+  // TV code page (/tv): shows a code; an admin types it in the dashboard to choose this TV's broadcast
+  if (P.has('connect')) {
+    try { const h = await fetch('/api/health', { cache: 'no-store' }); if (!(await h.json()).server) throw 0; } catch (e) { return message('Connecting with a code works on the hosted GBM LIVE site only.'); }
+    const run = async () => {
+      const r = await fetch('/api/share/paircode', { method: 'POST' }); const d = await r.json().catch(() => ({}));
+      if (!r.ok) return message(esc(d.error || 'Could not get a code. Check the connection.'));
+      const dash = location.origin + '/?pair=' + d.code; let qr = '';
+      try { const q = qrcode(0, 'M'); q.addData(dash); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) {}
+      shell(`<p class="tg-sub">Connect this screen to a broadcast</p><div style="font:800 96px/1 Inter,system-ui;letter-spacing:.12em;margin:18px 0 10px;color:#6DBD4F">${d.code.slice(0, 3)} ${d.code.slice(3)}</div>
+        <p class="tg-msg">In the GBM LIVE dashboard, open <b>Screen Management → Broadcast links</b>, press <b>Connect a TV</b> on the link you want, and type this code. Or scan the QR code with your phone.</p>
+        ${qr ? `<div style="background:#fff;border-radius:12px;padding:8px;width:170px;margin:14px auto 0">${qr}</div>` : ''}<p class="tg-sub" style="margin-top:12px">The code changes every 10 minutes.</p>`);
+      const until = d.exp; const poll = async () => {
+        if (Date.now() > until) return run();
+        try { const p = await fetch(`/api/share/pair?code=${d.code}&s=${d.secret}`, { cache: 'no-store' }); const j = await p.json().catch(() => ({}));
+          if (p.ok && j.key) return location.replace('/player.html?share=' + j.key + '&fs');
+          if (p.status === 404) return run();
+        } catch (e) {}
+        setTimeout(poll, 3000);
+      };
+      setTimeout(poll, 3000);
+    };
+    return run();
+  }
   // Broadcast link (player.html?share=…): plays one published timeline with no sign-in.
   if (P.get('share')) {
     try { const h = await fetch('/api/health', { cache: 'no-store' }); if (!(await h.json()).server) throw 0; } catch (e) { return message('Broadcast links work on the hosted GBM LIVE site only.'); }
@@ -18,7 +60,7 @@
       return message(`This broadcast starts on <b>${esc(when)}</b> (Doha time).<br>Leave this page open: it starts playing by itself.`);
     }
     if (!r.ok) return message(esc(r.data.error || 'This broadcast link does not work.'));
-    return start();
+    fsButton(); return start();
   }
   const on = await GBM.boot(asDash ? 'dash' : 'tv');
   if (!on) return start();
@@ -37,7 +79,7 @@
     if (!R.tv.timeline) return message(`Signed in as ${esc(R.tv.user)}, but no timeline has been published for this account yet. A Super Admin or Broadcast Admin needs to press Publish.`, true);
     const g = document.getElementById('tvgate'); if (g) g.remove();
     start();
-    setupMenu();
+    setupMenu(); fsButton();
   }
   // Carry on in the same page after signing in, instead of reloading it. The press that signed the TV in
   // then also counts as the tap browsers ask for before they play sound, so the music starts by itself.

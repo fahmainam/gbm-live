@@ -8,7 +8,7 @@
   "assets": {
     "directory": "./apps/prototype",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/about", "/about/"]
+    "run_worker_first": ["/api/*", "/about", "/about/", "/go/*", "/tv", "/tv/"]
   },
   "durable_objects": {
     "bindings": [{ "name": "HUB", "class_name": "Hub" }]

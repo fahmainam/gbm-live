@@ -869,14 +869,16 @@ const ServerScreens = {
     const tlName = id => (S.playlists.find(p => p.id === id) || { name: id }).name;
     const total = list.reduce((n, x) => n + (x.watching || 0), 0);
     el.innerHTML = `<p class="small" style="margin:0 0 8px">${total ? `<b>${total}</b> screen${total === 1 ? '' : 's'} playing broadcast links right now.` : 'No screen is playing a broadcast link right now.'}</p><div class="scroll"><table class="stack"><thead><tr><th>Link</th><th>Timeline</th><th>Playing now</th><th>Plays (Doha)</th><th>Last opened</th><th></th></tr></thead><tbody>${list.map(x => `<tr>
-      <td><b>${esc(x.name)}</b><div class="small muted">${esc(x.concept)} · ${esc(x.lang)} · made by ${esc(x.by)}</div></td><td>${esc(tlName(x.timeline))}</td>
+      <td><b>${esc(x.name)}</b>${x.slug ? `<div class="small"><code>${esc(location.host)}/go/${esc(x.slug)}</code></div>` : ''}<div class="small muted">${esc(x.concept)} · ${esc(x.lang)} · made by ${esc(x.by)}</div></td><td>${esc(tlName(x.timeline))}</td>
       <td>${x.watching ? `<span class="chip ok"><span class="dot on"></span>${x.watching} screen${x.watching === 1 ? '' : 's'}</span><div class="small muted">${esc(Object.entries((x.viewers || []).reduce((o, v) => (o[v.device.label] = (o[v.device.label] || 0) + 1, o), {})).map(([k, n]) => n > 1 ? `${n} × ${k}` : k).join(', '))}</div>` : '<span class="small muted">None</span>'}</td>
       <td class="small">${x.expired ? '<span class="chip bad">Expired</span>' : `${x.upcoming ? `<span class="chip warn">Starts ${fmtDT(x.start)}</span><div class="muted">until ${fmtDT(x.expires)}</div>` : `${x.start ? `From ${fmtDT(x.start)}<br>` : ''}Until ${fmtDT(x.expires)}`}`}</td><td class="small">${x.lastSeen ? fmtDT(new Date(x.lastSeen).toISOString()) : 'Not opened yet'}</td>
-      <td><div class="row" style="gap:4px;justify-content:flex-end">${x.expired ? '' : `<button class="btn sm" data-shcopy="${esc(x.id)}">Copy link</button><button class="btn sm ghost" data-shqr="${esc(x.id)}">QR</button>`}<button class="btn sm ghost" data-shoff="${esc(x.id)}" style="color:var(--red)">${x.expired ? 'Remove' : 'Turn off'}</button></div></td></tr>`).join('')}</tbody></table></div>`;
-    const urlOf = x => `${location.origin}/player.html?share=${x.key}`;
+      <td><div class="row" style="gap:4px;justify-content:flex-end">${x.expired ? '' : `<button class="btn sm" data-shcopy="${esc(x.id)}">Copy link</button><button class="btn sm ghost" data-shqr="${esc(x.id)}">QR</button><button class="btn sm ghost" data-shtv="${esc(x.id)}">Connect a TV</button>`}<button class="btn sm ghost" data-shoff="${esc(x.id)}" style="color:var(--red)">${x.expired ? 'Remove' : 'Turn off'}</button></div></td></tr>`).join('')}</tbody></table></div>`;
+    const urlOf = x => x.slug ? `${location.origin}/go/${x.slug}` : `${location.origin}/player.html?share=${x.key}`;
     const byId2 = id => ui.shares.find(x => x.id === id);
     $$('[data-shcopy]').forEach(b => b.onclick = async () => { const u = urlOf(byId2(b.dataset.shcopy)); try { await navigator.clipboard.writeText(u); toast('Broadcast link copied'); } catch (e) { shareLink('Broadcast link', u, 'Open this address on the TV, computer or phone that should play the broadcast.', SHARE_NOTE); } });
     $$('[data-shqr]').forEach(b => b.onclick = () => { const x = byId2(b.dataset.shqr); shareLink(`Broadcast link · ${x.name}`, urlOf(x), 'Open this address on the TV, computer or phone that should play the broadcast, or scan the QR code with a phone.', SHARE_NOTE); });
+    $$('[data-shtv]').forEach(b => b.onclick = () => pairTvModal(byId2(b.dataset.shtv)));
+    if (ui.pairCode && !$('#modal').classList.contains('on')) { const live = list.filter(x => !x.expired); const c = ui.pairCode; ui.pairCode = null; if (live.length) pairTvModal(live[0], c, live); else toast('Create a broadcast link first, then connect the TV.'); }
     $$('[data-shoff]').forEach(b => b.onclick = async () => { const x = byId2(b.dataset.shoff); const r2 = await R.api('DELETE', '/shares/' + x.id); toast(r2.ok ? `“${x.name}” turned off. Screens using it stop within a minute.` : (r2.data.error || 'Could not turn it off')); ServerScreens.loadShares(); });
   },
   update() {
@@ -960,6 +962,22 @@ const ServerScreens = {
 V.screens = SERVER ? ServerScreens : LocalScreens;
 const baseURL = () => location.href.split(/[?#]/)[0].replace(/[^/]*$/, '');
 function qrSVG(url) { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) { return ''; } }
+// Connect a TV that shows a code on /tv to a broadcast link
+function pairTvModal(x, code, list) {
+  modal(`<h2>Connect a TV</h2><p class="small">On the TV's browser, open <b><code>${esc(location.host)}/tv</code></b>. It shows a 6-digit code. Type that code here.</p>
+    <div class="form">${list && list.length > 1 ? `<label class="f">Broadcast link<select id="ptLink">${list.map(l => `<option value="${esc(l.id)}" ${l.id === x.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>` : `<div class="f"><span>Broadcast link</span><b style="display:block;margin-top:6px">${esc(x.name)}</b></div>`}
+    <label class="f">Code on the TV<input type="text" id="ptCode" inputmode="numeric" maxlength="7" autocomplete="off" value="${esc(code || '')}" placeholder="123 456" style="font-size:28px;letter-spacing:.15em"></label></div>
+    <p class="small muted">The TV starts playing this link within a few seconds. Press OK on the remote for full screen.</p><div id="ptMsg" class="small" style="color:var(--red)"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="ptGo">Connect</button></div>`);
+  setTimeout(() => $('#ptCode') && $('#ptCode').focus(), 50);
+  $('#ptGo').onclick = async () => {
+    const id = $('#ptLink') ? $('#ptLink').value : x.id; const c = $('#ptCode').value.replace(/\D/g, '');
+    if (c.length !== 6) return $('#ptMsg').textContent = 'Type the 6 digits shown on the TV.';
+    $('#ptGo').disabled = true; const r = await R.api('POST', `/shares/${id}/pair`, { code: c }); if ($('#ptGo')) $('#ptGo').disabled = false;
+    if (!r.ok) return $('#ptMsg').textContent = r.data.error || 'Could not connect the TV.';
+    closeModal(); toast('TV connected. It starts playing in a few seconds.');
+  };
+}
 function shareScreen(sc) {
   shareLink(`${sc.name} TV`, `${baseURL()}player.html?screen=${encodeURIComponent(sc.id)}`, `Type this address into the kiosk browser's Start URL on the ${esc(sc.name)} TV (see the TV setup guide). Scan the QR code with a phone to check what this screen plays.`);
 }
@@ -1354,6 +1372,7 @@ async function publishTimeline(pl) {
 
 function afterSignIn() {
   const u = me(); if (!u) return;
+  { const pc = new URLSearchParams(location.search).get('pair'); if (pc && /^\d{6}$/.test(pc)) { history.replaceState(null, '', location.pathname); if (SERVER && can('screens.manage')) { ui.pairCode = pc; setTimeout(() => go('screens')); } else toast('Ask a Super Admin or Broadcast Admin to connect this TV.'); } }
   if (SERVER && R.fresh && can('settings.manage')) { R.note('Loaded the starting demo channel'); GBM.save(S, 'seed'); }
   if (!S.settings.org && can('users.manage')) { S.settings.org = { name: 'GBM Qatar', tz: 'Asia/Qatar', langs: 'bi', setupAt: new Date().toISOString() }; GBM.save(S, 'edit'); }
   const seen = (() => { try { return JSON.parse(localStorage.getItem('gbmlive.toured') || '{}'); } catch (e) { return {}; } })();
