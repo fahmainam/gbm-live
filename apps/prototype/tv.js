@@ -11,7 +11,13 @@
   if (P.get('share')) {
     try { const h = await fetch('/api/health', { cache: 'no-store' }); if (!(await h.json()).server) throw 0; } catch (e) { return message('Broadcast links work on the hosted GBM LIVE site only.'); }
     R.on = true; R.kind = 'share'; R.shareKey = P.get('share');
-    const r = await R.pull(); if (!r.ok) return message(esc(r.data.error || 'This broadcast link does not work.'));
+    const r = await R.pull();
+    if (!r.ok && r.data.startsAt) { // opened early: say when it starts, then start by itself
+      const at = Date.parse(r.data.startsAt); const when = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Qatar' }).format(new Date(at));
+      setTimeout(() => location.reload(), Math.min(Math.max(5e3, at - Date.now() + 3e3), 6 * 3600e3)); // re-check at the start time (or every 6 hours)
+      return message(`This broadcast starts on <b>${esc(when)}</b> (Doha time).<br>Leave this page open: it starts playing by itself.`);
+    }
+    if (!r.ok) return message(esc(r.data.error || 'This broadcast link does not work.'));
     return start();
   }
   const on = await GBM.boot(asDash ? 'dash' : 'tv');

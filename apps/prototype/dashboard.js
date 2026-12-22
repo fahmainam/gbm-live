@@ -850,11 +850,13 @@ const ServerScreens = {
     ${can('screens.manage') ? `<div class="card" style="margin-top:14px"><h2 style="margin:0 0 6px">Broadcast links <span class="small muted">· no sign-in</span></h2>
     <p class="small muted" style="margin-top:0">A broadcast link plays the published version of one timeline on any TV, computer or phone browser, without a GBM LIVE account. <b style="color:#F2C14E">Anyone who has the link can watch</b>, so share it only with the people and screens that should see that timeline. Each link expires, and you can turn it off here at any time.</p>
     <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));align-items:end">
-      <label class="f">Timeline<select id="shTl">${S.playlists.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+      <label class="f">Timeline<select id="shTl"><option value="">Choose a timeline…</option>${S.playlists.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><span class="h">The link plays only this timeline</span></label>
       <label class="f">Link name<input type="text" id="shName" maxlength="60" placeholder="e.g. Majlis TV"></label>
       <label class="f">Look<select id="shLook"><option value="network">network</option><option value="studio">studio</option><option value="minimal">minimal</option></select></label>
       <label class="f">Language<select id="shLang"><option value="en">English</option><option value="ar">Arabic</option><option value="bi">Bilingual</option></select></label>
-      <label class="f">Works for<select id="shDays"><option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">1 year</option></select></label>
+      <label class="f">Plays from (Doha)<input type="datetime-local" id="shStart"><span class="h">Empty: straight away</span></label>
+      <label class="f">Until (Doha)<input type="datetime-local" id="shEnd" value="${toLocalInput(new Date(Date.now() + 30 * 864e5).toISOString())}"><span class="h">Then the link stops working</span></label>
+      <label class="f">Quick end<select id="shDays"><option value="">Custom</option><option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option></select></label>
       <button class="btn" id="shMake">Create link</button></div>
     <div id="shRows" style="margin-top:12px"><div class="small muted">Loading links…</div></div></div>` : ''}`;
   },
@@ -866,10 +868,10 @@ const ServerScreens = {
     if (!list.length) { el.innerHTML = '<div class="empty">No broadcast links yet.</div>'; return; }
     const tlName = id => (S.playlists.find(p => p.id === id) || { name: id }).name;
     const total = list.reduce((n, x) => n + (x.watching || 0), 0);
-    el.innerHTML = `<p class="small" style="margin:0 0 8px">${total ? `<b>${total}</b> screen${total === 1 ? '' : 's'} playing broadcast links right now.` : 'No screen is playing a broadcast link right now.'}</p><div class="scroll"><table class="stack"><thead><tr><th>Link</th><th>Timeline</th><th>Playing now</th><th>Expires</th><th>Last opened</th><th></th></tr></thead><tbody>${list.map(x => `<tr>
+    el.innerHTML = `<p class="small" style="margin:0 0 8px">${total ? `<b>${total}</b> screen${total === 1 ? '' : 's'} playing broadcast links right now.` : 'No screen is playing a broadcast link right now.'}</p><div class="scroll"><table class="stack"><thead><tr><th>Link</th><th>Timeline</th><th>Playing now</th><th>Plays (Doha)</th><th>Last opened</th><th></th></tr></thead><tbody>${list.map(x => `<tr>
       <td><b>${esc(x.name)}</b><div class="small muted">${esc(x.concept)} · ${esc(x.lang)} · made by ${esc(x.by)}</div></td><td>${esc(tlName(x.timeline))}</td>
       <td>${x.watching ? `<span class="chip ok"><span class="dot on"></span>${x.watching} screen${x.watching === 1 ? '' : 's'}</span><div class="small muted">${esc(Object.entries((x.viewers || []).reduce((o, v) => (o[v.device.label] = (o[v.device.label] || 0) + 1, o), {})).map(([k, n]) => n > 1 ? `${n} × ${k}` : k).join(', '))}</div>` : '<span class="small muted">None</span>'}</td>
-      <td>${x.expired ? '<span class="chip bad">Expired</span>' : fmtDT(x.expires)}</td><td class="small">${x.lastSeen ? fmtDT(new Date(x.lastSeen).toISOString()) : 'Not opened yet'}</td>
+      <td class="small">${x.expired ? '<span class="chip bad">Expired</span>' : `${x.upcoming ? `<span class="chip warn">Starts ${fmtDT(x.start)}</span><div class="muted">until ${fmtDT(x.expires)}</div>` : `${x.start ? `From ${fmtDT(x.start)}<br>` : ''}Until ${fmtDT(x.expires)}`}`}</td><td class="small">${x.lastSeen ? fmtDT(new Date(x.lastSeen).toISOString()) : 'Not opened yet'}</td>
       <td><div class="row" style="gap:4px;justify-content:flex-end">${x.expired ? '' : `<button class="btn sm" data-shcopy="${esc(x.id)}">Copy link</button><button class="btn sm ghost" data-shqr="${esc(x.id)}">QR</button>`}<button class="btn sm ghost" data-shoff="${esc(x.id)}" style="color:var(--red)">${x.expired ? 'Remove' : 'Turn off'}</button></div></td></tr>`).join('')}</tbody></table></div>`;
     const urlOf = x => `${location.origin}/player.html?share=${x.key}`;
     const byId2 = id => ui.shares.find(x => x.id === id);
@@ -936,10 +938,21 @@ const ServerScreens = {
     const sf = ui.ssF || {}; if ($('#ssKind')) { $('#ssKind').value = sf.kind || ''; $('#ssDev').value = sf.dev || ''; $('#ssOn').checked = !!sf.on; $('#ssWho').dataset.want = sf.who || ''; $('#ssLoc').dataset.want = sf.loc || ''; $('#ssTl').value = sf.tl || ''; }
     ['#ssWho', '#ssKind', '#ssDev', '#ssOn', '#ssLoc', '#ssTl'].forEach(id => { const e = $(id); if (e) e.onchange = () => { ui.ssF = { who: $('#ssWho').value, kind: $('#ssKind').value, dev: $('#ssDev').value, on: $('#ssOn').checked, loc: $('#ssLoc').value, tl: $('#ssTl').value }; this.paintSessions(); }; });
     const rf = $('#ssRef'); if (rf) rf.onclick = () => { this.loadSessions(); this.loadShares(); };
+    if ($('#shDays')) $('#shDays').onchange = e => { const d = +e.target.value; if (!d) return; const s = fromLocalInput($('#shStart').value); $('#shEnd').value = toLocalInput(new Date(Math.max(Date.now(), s ? Date.parse(s) : 0) + d * 864e5).toISOString()); };
+    if ($('#shEnd')) $('#shEnd').oninput = () => { $('#shDays').value = ''; };
     const mk = $('#shMake'); if (mk) mk.onclick = async () => {
-      mk.disabled = true; const r = await R.api('POST', '/shares', { timeline: $('#shTl').value, name: $('#shName').value, concept: $('#shLook').value, lang: $('#shLang').value, days: +$('#shDays').value }); mk.disabled = false;
+      const start = fromLocalInput($('#shStart').value), end = fromLocalInput($('#shEnd').value); const tl = S.playlists.find(p => p.id === $('#shTl').value);
+      if (!tl) { $('#shTl').focus(); return toast('Choose which timeline this link plays'); }
+      if (!end) return toast('Choose until when the link plays');
+      if (start && Date.parse(end) <= Date.parse(start)) return toast('The end must be after the start');
+      const nm = $('#shName').value.trim() || tl.name, look = $('#shLook').value, lng = $('#shLang').value;
+      const ok = await new Promise(res => { modal(`<h2>Create this broadcast link?</h2><table class="small"><tr><td class="muted">Timeline</td><td><b>${esc(tl.name)}</b> (${tl.items.length} items)</td></tr><tr><td class="muted">Link name</td><td>${esc(nm)}</td></tr><tr><td class="muted">Plays</td><td>${start ? 'From ' + fmtDT(start) : 'From now'} until ${fmtDT(end)} (Doha)</td></tr><tr><td class="muted">Look · language</td><td>${esc(look)} · ${esc({ en: 'English', ar: 'Arabic', bi: 'Bilingual' }[lng])}</td></tr></table>
+        <p class="small muted">Anyone with the link or QR code can watch the published version of this timeline during that time, without signing in.</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" id="shNo">Cancel</button><button class="btn" id="shYes">Create link</button></div>`);
+        $('#shNo').onclick = () => { closeModal(); res(false); }; $('#shYes').onclick = () => { closeModal(); res(true); }; });
+      if (!ok) return;
+      mk.disabled = true; const r = await R.api('POST', '/shares', { timeline: $('#shTl').value, name: $('#shName').value, concept: $('#shLook').value, lang: $('#shLang').value, start, end }); mk.disabled = false;
       if (!r.ok) return toast(r.data.error || 'Could not create the link');
-      $('#shName').value = ''; await this.loadShares();
+      $('#shName').value = ''; $('#shStart').value = ''; await this.loadShares();
       shareLink(`Broadcast link · ${r.data.share.name}`, `${location.origin}/player.html?share=${r.data.share.key}`, 'Open this address on the TV, computer or phone that should play the broadcast, or scan the QR code with a phone.', SHARE_NOTE);
     };
     $('#shareDash').onclick = () => shareLink('Dashboard for colleagues', location.origin + '/', 'Colleagues open this on their computer and sign in with the username and password a Super Admin gave them.'); }, tick() { this.update(); if (Date.now() - (ui.ssAt || 0) > 30000) { ui.ssAt = Date.now(); if (!document.activeElement || !document.activeElement.closest('#ssRows, .card select')) { this.loadSessions(); this.loadShares(); } } }
@@ -950,7 +963,7 @@ function qrSVG(url) { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); 
 function shareScreen(sc) {
   shareLink(`${sc.name} TV`, `${baseURL()}player.html?screen=${encodeURIComponent(sc.id)}`, `Type this address into the kiosk browser's Start URL on the ${esc(sc.name)} TV (see the TV setup guide). Scan the QR code with a phone to check what this screen plays.`);
 }
-const SHARE_NOTE = 'Anyone with this link can watch this timeline without signing in, until it expires or you turn it off under Screen Management.';
+const SHARE_NOTE = 'Anyone with this link can watch this timeline without signing in, during the time you set, until you turn it off under Screen Management. Opened early, it shows when it starts.';
 function shareLink(title, url, help, note) {
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname), sandbox = /claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
   const warn = sandbox ? 'This address is your private Claude preview, so other people and TVs cannot open it. Host GBM LIVE first, then share from there.'

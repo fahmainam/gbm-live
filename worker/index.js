@@ -685,18 +685,24 @@ export class Hub extends DurableObject {
     const sh = (await this.ctx.storage.get('shares')) || {};
     const now = Date.now();
     return Object.values(sh).filter(x => !x.revoked).map(x => { const L = this.live['share:' + x.id] || {}; const vs = Object.values(L.viewers || {}).filter(v => now - v.at < 70e3);
-      return Object.assign({}, x, { lastSeen: L.at || x.lastSeen || null, expired: !!(x.expires && Date.parse(x.expires) < now), watching: vs.length, viewers: vs.map(v => ({ device: v.device, at: v.at })) }); });
+      return Object.assign({}, x, { lastSeen: L.at || x.lastSeen || null, expired: !!(x.expires && Date.parse(x.expires) < now), upcoming: !!(x.start && Date.parse(x.start) > now), watching: vs.length, viewers: vs.map(v => ({ device: v.device, at: v.at })) }); });
   }
   async shareCreate(req, user, st) {
     const b = await req.json().catch(() => ({}));
     const pl = (st.data.playlists || []).find(x => x.id === b.timeline); if (!pl) return fail(404, 'No such timeline.');
-    const days = [1, 7, 30, 90, 365].includes(+b.days) ? +b.days : 30;
+    const days = [1, 7, 30, 90, 365].includes(+b.days) ? +b.days : 30; const now = Date.now();
+    // Optional validity window: starts (default now) and ends (default the chosen number of days), at most a year ahead
+    const t0 = b.start ? Date.parse(b.start) : now, t1 = b.end ? Date.parse(b.end) : Math.max(t0, now) + days * 864e5;
+    if (!isFinite(t0) || !isFinite(t1)) return fail(400, 'Enter a valid start and end date.');
+    if (t1 <= now + 60e3) return fail(400, 'The end time must be in the future.');
+    if (t1 <= t0) return fail(400, 'The end time must be after the start time.');
+    if (t1 > now + 366 * 864e5) return fail(400, 'A link can stay valid for one year at most.');
     const sh = (await this.ctx.storage.get('shares')) || {};
     if (Object.values(sh).filter(x => !x.revoked).length >= 50) return fail(400, 'Turn off some old links first (50 at most).');
     const id = 'sh_' + hex(crypto.getRandomValues(new Uint8Array(6))), key = hex(crypto.getRandomValues(new Uint8Array(24)));
-    sh[id] = { id, key, timeline: pl.id, name: String(b.name || pl.name).trim().slice(0, 60) || pl.name, concept: ['network', 'studio', 'minimal'].includes(b.concept) ? b.concept : 'network', lang: ['en', 'ar', 'bi'].includes(b.lang) ? b.lang : 'en', created: new Date().toISOString(), by: user.name, expires: new Date(Date.now() + days * 864e5).toISOString() };
+    sh[id] = { id, key, timeline: pl.id, name: String(b.name || pl.name).trim().slice(0, 60) || pl.name, concept: ['network', 'studio', 'minimal'].includes(b.concept) ? b.concept : 'network', lang: ['en', 'ar', 'bi'].includes(b.lang) ? b.lang : 'en', created: new Date().toISOString(), by: user.name, start: t0 > now ? new Date(t0).toISOString() : null, expires: new Date(t1).toISOString() };
     await this.ctx.storage.put('shares', sh);
-    await this.audit(user, `Made a broadcast link “${sh[id].name}” for the “${pl.name}” timeline (${days} days)`);
+    await this.audit(user, `Made a broadcast link “${sh[id].name}” for the “${pl.name}” timeline, valid ${sh[id].start ? 'from ' + sh[id].start + ' ' : ''}until ${sh[id].expires}`);
     return json({ share: sh[id] });
   }
   async shareRevoke(user, id) {
@@ -730,6 +736,7 @@ export class Hub extends DurableObject {
   async shareFeed(url, req) {
     const x = await this.shareByKey(url.searchParams.get('k'));
     if (!x) return fail(404, 'This broadcast link is turned off or has expired. Ask a GBM LIVE admin for a new one.');
+    if (x.start && Date.parse(x.start) > Date.now()) return json({ error: 'This broadcast has not started yet.', startsAt: x.start }, 403, { 'x-robots-tag': 'noindex, nofollow' });
     // Count the screens playing this link: each browser sends its own random id with every check (about every 20 s).
     const L = this.live['share:' + x.id] || (this.live['share:' + x.id] = { viewers: {} }); L.at = Date.now();
     const vid = url.searchParams.get('v');
