@@ -128,8 +128,8 @@ $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-go]
 function go(v, opt) { view = v; if (v === 'create' && !(opt && opt.keep)) ui.wiz = null; if (v === 'approvals') { view = 'list'; ui.filter = 'pending'; } render(); scrollTo(0, 0); }
 $('#quickNew').onclick = () => go('create');
 $('#quickBreak').onclick = () => go('breaking');
-function setDir(b) { document.body.classList.toggle('dir-b', b); $('#dirA').classList.toggle('on', !b); $('#dirB').classList.toggle('on', b); try { localStorage.setItem('gbmlive.dir', b ? 'b' : 'a'); } catch (e) {} }
-$('#dirA').onclick = () => setDir(false); $('#dirB').onclick = () => setDir(true);
+function setDir(b) { document.body.classList.toggle('dir-b', b); const t = $('#dirTog'); t.setAttribute('aria-checked', b ? 'true' : 'false'); t.title = b ? 'Switch to light mode' : 'Switch to dark mode (this visit only)'; t.querySelector('i').textContent = b ? '☾' : '☀'; }
+$('#dirTog').onclick = () => setDir(!document.body.classList.contains('dir-b'));
 setDir(false); // the dashboard always opens in light mode; the switch changes it for this visit
 
 function render() { if (!me()) return showLogin(); hideLogin(); renderMe(); if (!canView(view)) { renderNav(); $('#pageTitle').textContent = TITLES[view] || ''; $('#view').innerHTML = noAccess(view); guard(); return; } renderNav(); $('#pageTitle').textContent = TITLES[view] || (view === 'list' && ui.filter === 'pending' ? 'Approvals' : ''); $('#view').innerHTML = (V[view] || V.dashboard).html(); (V[view] || V.dashboard).after?.(); guard(); }
@@ -1312,7 +1312,13 @@ function hideLogin() { const el = $('#login'); if (el) el.style.display = 'none'
 function renderMe() {
   const u = me(); if (!u) return;
   const showAbout = SERVER && can('users.manage');
-  $('#me').innerHTML = `<button class="mechip" id="meBtn" title="Account settings"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span><span class="chev" aria-hidden="true">⚙</span></button><div class="meact ${showAbout ? '' : 'one'}">${showAbout ? '<a class="sbtn" href="/about" target="_blank" rel="noopener" title="Security status and hosting cost report"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>About the app</a>' : ''}<button class="sbtn out meout" id="meQuick" title="Sign out of ${esc(u.name)}"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Sign out</button></div>`;
+  const IC = { set: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>', about: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>', out: '<svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>' };
+  $('#me').innerHTML = `<button class="mechip" id="meTog" aria-haspopup="menu" aria-expanded="false" title="Account"><span class="av">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></span><span class="chev" aria-hidden="true">▾</span></button><div class="memenu" id="meMenu" role="menu" hidden><div class="mh"><b>${esc(u.name)}</b><small>${esc(roleName(u.role))}</small></div><button id="meBtn" role="menuitem">${IC.set}Account settings</button>${showAbout ? `<a href="/about" target="_blank" rel="noopener" role="menuitem" title="Security status and hosting cost report">${IC.about}About the app</a>` : ''}<button class="out" id="meQuick" role="menuitem">${IC.out}Sign out</button></div>`;
+  const menu = $('#meMenu'), tog = $('#meTog');
+  const setOpen = o => { menu.hidden = !o; tog.setAttribute('aria-expanded', o ? 'true' : 'false'); };
+  tog.onclick = e => { e.stopPropagation(); setOpen(menu.hidden); };
+  menu.onclick = e => { if (e.target.closest('a,button')) setOpen(false); };
+  if (!window._meDoc) { window._meDoc = 1; document.addEventListener('click', e => { const m = $('#meMenu'); if (m && !m.hidden && !e.target.closest('#me')) { m.hidden = true; $('#meTog').setAttribute('aria-expanded', 'false'); } }); window.addEventListener('blur', () => { const m = $('#meMenu'); if (m && !m.hidden) { m.hidden = true; $('#meTog').setAttribute('aria-expanded', 'false'); } }); document.addEventListener('keydown', e => { const m = $('#meMenu'); if (e.key === 'Escape' && m && !m.hidden) { m.hidden = true; $('#meTog').focus(); } }); }
   $('#meQuick').onclick = signOut;
   $('#meBtn').onclick = () => {
     modal(`<h2>${esc(u.name)}</h2><p class="muted">${esc(u.username ? 'Username: ' + u.username : '')}</p><p><span class="chip ok">${esc(roleName(u.role))}</span></p><p>${esc((A.ROLES[u.role] || {}).desc || '')}</p>${permList(u.role)}
